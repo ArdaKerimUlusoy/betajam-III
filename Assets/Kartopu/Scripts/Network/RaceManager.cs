@@ -113,6 +113,6 @@ public class RaceManager : NetworkBehaviour
         else if (Time.time < goTextUntil)
             GUI.Label(center, "BAŞLA!", bigStyle);
         else if (state.Value == RaceState.Lobi)
-            GUI.Label(new Rect(0, 20, Screen.width, 30), "LOBİ — serbestçe dolaşabilirsin, host yarışı başlatınca 3-2-1", smallStyle);
+            GUI.Label(new Rect(0, Screen.height * 0.16f, Screen.width, 30), "LOBİ — serbestçe dolaşabilirsin, host yarışı başlatınca 3-2-1", smallStyle);
     }
 }

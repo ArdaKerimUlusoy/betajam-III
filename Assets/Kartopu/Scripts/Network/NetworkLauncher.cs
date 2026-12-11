@@ -29,7 +29,7 @@ public class NetworkLauncher : MonoBehaviour
     string joinCodeInput = "";
     ISession session;
     bool busy;
-    GUIStyle titleStyle, textStyle, buttonStyle, fieldStyle;
+    GUIStyle titleStyle, textStyle, buttonStyle, fieldStyle, codeStyle;
 
     void Awake()
     {
@@ -187,6 +187,7 @@ public class NetworkLauncher : MonoBehaviour
             textStyle = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = true };
             buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18 };
             fieldStyle = new GUIStyle(GUI.skin.textField) { fontSize = 18 };
+            codeStyle = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Overflow };
         }
 
         if (!nm.IsClient && !nm.IsServer) DrawMenu();
@@ -231,14 +232,21 @@ public class NetworkLauncher : MonoBehaviour
     void DrawSessionPanel()
     {
         var race = RaceManager.Instance;
-        var r = new Rect(16, 16, 330, (nm.IsServer ? 250 : 150) + (session != null ? 40 : 0));
+        var r = new Rect(16, 16, 330, (nm.IsServer ? 250 : 150) + (session != null ? 70 : 0));
         GUI.Box(r, GUIContent.none);
         GUILayout.BeginArea(new Rect(r.x + 12, r.y + 8, r.width - 24, r.height - 16));
 
         string role = nm.IsHost ? "HOST" : "İSTEMCİ";
         GUILayout.Label($"{role}   •   Oyuncu: {SnowballNetwork.All.Count}/{PlayerSlots.Max}", textStyle);
         if (session != null)
-            GUILayout.Label($"ODA KODU:  {session.Code}", titleStyle, GUILayout.Height(36));
+        {
+            GUILayout.Label("Oda kodu (arkadaşlarına ver):", textStyle);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(session.Code, codeStyle, GUILayout.Height(40));
+            if (GUILayout.Button("Kopyala", GUILayout.Width(80), GUILayout.Height(32)))
+                GUIUtility.systemCopyBuffer = session.Code;
+            GUILayout.EndHorizontal();
+        }
         else if (nm.IsHost && localIps.Length > 0)
             GUILayout.Label($"Katılmak için IP: {localIps[0]}  (port {port})", textStyle);
         if (race) GUILayout.Label("Durum: " + StateName(race.State), textStyle);
