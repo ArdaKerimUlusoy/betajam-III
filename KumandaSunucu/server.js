@@ -1,0 +1,256 @@
+// Kartopu Yarışı — telefon kumandası relay sunucusu
+//
+//   node server.js            → yerelde çalışır + otomatik HTTPS tüneli açar (telefon için gerekli)
+//   node server.js --no-tunnel → sadece yerel (sunucu internete konunca: Render vb.)
+//
+// Akış: Oyun  ws(s)://.../ws?role=game          → sunucu ona 4 haneli kod verir
+//       Telefon ws(s)://.../ws?role=phone&code=1234 → telefonun verileri o oyuna aktarılır
+// Telefon sayfası (public/index.html) da bu sunucudan servis edilir.
+
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { WebSocketServer } = require("ws");
+
+const PORT = Number(process.env.PORT) || 8080;
+const USE_TUNNEL = !process.argv.includes("--no-tunnel") && !process.env.PORT;
+
+let publicUrl = process.env.PUBLIC_URL || ""; // tünel açılınca dolar
+const VERSION = 2;
+const IDLE_EXIT_MIN = 20; // hiç oyun bağlı değilse bu kadar dakika sonra kapan (oyun gerekince yine açar)
+
+// ---------------- HTTP: telefon sayfası ----------------
+const PUBLIC_DIR = path.join(__dirname, "public");
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png" };
+
+const server = http.createServer((req, res) => {
+  let urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (urlPath === "/") urlPath = "/index.html";
+  const file = path.normalize(path.join(PUBLIC_DIR, urlPath));
+  if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404); return res.end("Bulunamadı"); }
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
+    res.end(data);
+  });
+});
+
+// ---------------- WebSocket relay ----------------
+const rooms = new Map(); // code -> { game, phone }
+const wss = new WebSocketServer({ server, path: "/ws" });
+
+function newCode() {
+  for (let i = 0; i < 1000; i++) {
+    const c = String(Math.floor(1000 + Math.random() * 9000));
+    if (!rooms.has(c)) return c;
+  }
+  throw new Error("Boş kod kalmadı");
+}
+
+// QR kodu satır satır "0101..." dizisi olarak üret (oyun bunu kendisi çizer).
+function qrRows(text) {
+  const QRCode = require("qrcode-terminal/vendor/QRCode");
+  const QRErrorCorrectLevel = require("qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel");
+  const qr = new QRCode(-1, QRErrorCorrectLevel.M);
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const rows = [];
+  for (let r = 0; r < n; r++) {
+    let line = "";
+    for (let c = 0; c < n; c++) line += qr.isDark(r, c) ? "1" : "0";
+    rows.push(line);
+  }
+  return rows;
+}
+
+// Oyuna giden kod mesajı: telefon adresi kodu içerir, QR okutunca kod hazır gelir.
+function codeMessage(code) {
+  const msg = { type: "code", code, url: publicUrl, phoneUrl: "", qr: [], version: VERSION };
+  if (publicUrl) {
+    msg.phoneUrl = `${publicUrl}/?code=${code}`;
+    try { msg.qr = qrRows(msg.phoneUrl); } catch (e) { log("QR üretilemedi: " + e.message); }
+  }
+  return msg;
+}
+
+function send(ws, obj) {
+  if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj));
+}
+
+wss.on("connection", (ws, req) => {
+  const q = new URL(req.url, "http://x").searchParams;
+  const role = q.get("role");
+  ws.isAlive = true;
+  ws.on("pong", () => (ws.isAlive = true));
+
+  if (role === "game") {
+    const code = newCode();
+    rooms.set(code, { game: ws, phone: null });
+    send(ws, codeMessage(code));
+    log(`Oyun bağlandı → kod ${code}`);
+
+    ws.on("close", () => {
+      const room = rooms.get(code);
+      if (room && room.phone) send(room.phone, { type: "gameLeft" }), room.phone.close();
+      rooms.delete(code);
+      log(`Oyun ayrıldı (kod ${code})`);
+    });
+    return;
+  }
+
+  if (role === "phone") {
+    const code = (q.get("code") || "").trim();
+    const room = rooms.get(code);
+    if (!room) {
+      send(ws, { type: "error", message: "Bu kodla açık bir oyun yok." });
+      return ws.close();
+    }
+    if (room.phone) room.phone.close(); // aynı koda yeni telefon gelirse eskisi düşer
+    room.phone = ws;
+    send(ws, { type: "ok", code });
+    send(room.game, { type: "phone", connected: true });
+    log(`Telefon bağlandı → kod ${code}`);
+
+    ws.on("message", (data) => {
+      // Telefonun girdisini olduğu gibi oyuna ilet.
+      if (room.game.readyState === room.game.OPEN) room.game.send(data.toString());
+    });
+    ws.on("close", () => {
+      if (room.phone === ws) {
+        room.phone = null;
+        send(room.game, { type: "phone", connected: false });
+        log(`Telefon ayrıldı (kod ${code})`);
+      }
+    });
+    return;
+  }
+
+  ws.close();
+});
+
+// Kopan bağlantıları temizle
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 10000);
+
+function log(msg) {
+  console.log(`[${new Date().toLocaleTimeString("tr-TR")}] ${msg}`);
+}
+
+// Boştayken kendini kapat (oyun tarafından arka planda açıldığı için açık unutulmasın).
+let idleSince = Date.now();
+setInterval(() => {
+  const anyGame = [...rooms.values()].some((r) => r.game && r.game.readyState === r.game.OPEN);
+  if (anyGame) idleSince = Date.now();
+  else if (USE_TUNNEL && Date.now() - idleSince > IDLE_EXIT_MIN * 60000) {
+    log(`${IDLE_EXIT_MIN} dakikadır bağlı oyun yok, kapanıyorum.`);
+    process.exit(0);
+  }
+}, 30000);
+
+// ---------------- Başlat ----------------
+server.on("error", (e) => {
+  if (e.code === "EADDRINUSE") {
+    log(`Port ${PORT} kullanımda: kumanda sunucusu zaten açık. Bu kopya kapanıyor.`);
+    process.exit(0);
+  }
+  throw e;
+});
+wss.on("error", () => {}); // aynı hata WebSocketServer'dan da gelir; yukarıda ele alındı
+
+server.listen(PORT, async () => {
+  log(`Kumanda sunucusu çalışıyor: http://localhost:${PORT}`);
+  log(`Bu PC'deki oyun için adres: ws://localhost:${PORT}/ws`);
+  if (USE_TUNNEL) await startTunnel();
+});
+
+// Bilgisayarda kurulu cloudflared'ı bul (winget ile kurulmuş olabilir).
+function findSystemCloudflared() {
+  const { spawnSync } = require("child_process");
+  const candidates = [];
+  try {
+    const r = spawnSync(process.platform === "win32" ? "where" : "which", ["cloudflared"], { encoding: "utf8" });
+    if (r.status === 0) candidates.push(...r.stdout.split(/\r?\n/).filter(Boolean));
+  } catch {}
+  if (process.platform === "win32") {
+    for (const base of [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA])
+      if (base) candidates.push(path.join(base, "cloudflared", "cloudflared.exe"));
+  }
+  return candidates.find((c) => fs.existsSync(c));
+}
+
+// cloudflared'ı bu klasöre kendimiz indir (paketin kendi kurucusu Windows'ta antivirüse takılabiliyor).
+const LOCAL_CF = path.join(__dirname, "bin", process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
+
+function download(url, dest, redirects = 0) {
+  const https = require("https");
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: { "User-Agent": "kartopu" } }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects < 8) {
+        res.resume();
+        return resolve(download(new URL(res.headers.location, url).toString(), dest, redirects + 1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error("HTTP " + res.statusCode)); }
+      const out = fs.createWriteStream(dest);
+      res.pipe(out);
+      out.on("finish", () => out.close(resolve));
+      out.on("error", reject);
+    }).on("error", reject);
+  });
+}
+
+async function ensureLocalCloudflared() {
+  if (fs.existsSync(LOCAL_CF)) return LOCAL_CF;
+  const file = { "win32-x64": "cloudflared-windows-amd64.exe", "win32-ia32": "cloudflared-windows-386.exe",
+                 "linux-x64": "cloudflared-linux-amd64", "linux-arm64": "cloudflared-linux-arm64" }[`${process.platform}-${process.arch}`];
+  if (!file) throw new Error("Bu platform için otomatik indirme yok; cloudflared'ı elle kur.");
+  fs.mkdirSync(path.dirname(LOCAL_CF), { recursive: true });
+  const tmp = LOCAL_CF + ".indiriliyor";
+  log("cloudflared indiriliyor (ilk sefer, ~30 sn)...");
+  await download(`https://github.com/cloudflare/cloudflared/releases/latest/download/${file}`, tmp);
+  for (let i = 0; i < 20; i++) {          // antivirüs taramayı bitirene kadar tekrar dene
+    try { fs.renameSync(tmp, LOCAL_CF); break; }
+    catch (e) { if (i === 19) throw e; await new Promise((r) => setTimeout(r, 1000)); }
+  }
+  if (process.platform !== "win32") fs.chmodSync(LOCAL_CF, 0o755);
+  return LOCAL_CF;
+}
+
+async function startTunnel() {
+  try {
+    const cf = require("cloudflared");
+    const { Tunnel } = cf;
+    const exe = findSystemCloudflared() || (await ensureLocalCloudflared());
+    cf.use(exe);
+    log("cloudflared: " + exe);
+    const tunnel = Tunnel.quick(`http://localhost:${PORT}`);
+    tunnel.on("error", (e) => log("Tünel hatası: " + e.message));
+    tunnel.on("exit", (code) => log("Tünel kapandı (" + code + ")"));
+    publicUrl = await new Promise((resolve) => tunnel.once("url", resolve));
+
+    console.log("\n==============================================================");
+    console.log(" Oyun ekranında QR kod çıkacak; telefonla onu okutun.");
+    console.log(" Telefon sayfası:");
+    console.log(" " + publicUrl);
+    console.log("==============================================================");
+    console.log(" Başka PC'lerdeki oyunlar için kumanda sunucusu adresi:");
+    console.log(" " + publicUrl.replace(/^https/, "wss") + "/ws");
+    console.log("==============================================================\n");
+
+    // Zaten bağlı oyunlara adresi bildir.
+    for (const [code, room] of rooms) send(room.game, codeMessage(code));
+
+    const shutdown = () => { tunnel.stop(); process.exit(0); };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+  } catch (e) {
+    log("Tünel açılamadı: " + e.message);
+    console.log("\n  Olmazsa elle kur: winget install --id Cloudflare.cloudflared  (sonra oyunu yeniden başlat)\n");
+    log("(Telefon aynı Wi-Fi'da olsa bile jiroskop için HTTPS gerekir; tünel olmadan telefon çalışmaz.)");
+  }
+}

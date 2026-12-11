@@ -83,7 +83,7 @@ PlayerSettings:
   androidApplicationEntry: 2
   defaultIsNativeResolution: 1
   macRetinaSupport: 1
-  runInBackground: 0
+  runInBackground: 1
   muteOtherAudioSources: 0
   Prepare IOS For Recording: 0
   Force IOS Speakers When Recording: 0
@@ -924,11 +924,11 @@ PlayerSettings:
   captureStartupLogs: {}
   activeInputHandler: 1
   windowsGamepadBackendHint: 0
-  cloudProjectId: 1661e40a-727b-4efa-a267-0bb8f18c384c
+  cloudProjectId: a69adb21-28a4-460a-961f-61b0c3b00864
   framebufferDepthMemorylessMode: 0
   qualitySettingsNames: []
   projectName: betajam-III
-  organizationId: rdkrm
+  organizationId: lynchqx
   cloudEnabled: 0
   legacyClampBlendShapeWeights: 0
   hmiLoadingImage: {fileID: 0}

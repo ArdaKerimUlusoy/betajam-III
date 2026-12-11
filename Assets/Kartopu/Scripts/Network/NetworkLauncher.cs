@@ -1,0 +1,281 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using Unity.Services.Authentication;
+using Unity.Services.Core;
+using Unity.Services.Multiplayer;
+using UnityEngine;
+
+/// <summary>
+/// Bağlantı menüsü ve oda kuralları (en fazla 4 oyuncu).
+/// Kodla (önerilen): "Oda Kur" Unity Relay üzerinden oda açar ve bir kod verir; diğerleri kodu yazıp katılır.
+///   Port açmaya, aynı ağda olmaya gerek yok. Projenin Unity Cloud'a bağlı olması gerekir.
+/// IP ile (yedek): aynı ağda ya da sanal LAN'da doğrudan bağlantı.
+/// </summary>
+[RequireComponent(typeof(NetworkManager), typeof(UnityTransport))]
+public class NetworkLauncher : MonoBehaviour
+{
+    public string address = "127.0.0.1";
+    public ushort port = 7777;
+
+    NetworkManager nm;
+    UnityTransport transport;
+    string portText;
+    string status = "";
+    string[] localIps;
+    string joinCodeInput = "";
+    ISession session;
+    bool busy;
+    GUIStyle titleStyle, textStyle, buttonStyle, fieldStyle;
+
+    void Awake()
+    {
+        nm = GetComponent<NetworkManager>();
+        transport = GetComponent<UnityTransport>();
+        portText = port.ToString();
+        localIps = FindLocalIPv4();
+    }
+
+    void OnEnable()
+    {
+        nm.ConnectionApprovalCallback = Approve;
+        nm.OnClientDisconnectCallback += OnClientDisconnect;
+    }
+
+    void OnDisable()
+    {
+        if (!nm) return;
+        nm.ConnectionApprovalCallback = null;
+        nm.OnClientDisconnectCallback -= OnClientDisconnect;
+    }
+
+    // ---------------- Bağlantı ----------------
+
+    public void StartHost()
+    {
+        if (!ParsePort()) return;
+        PlayerSlots.Clear();
+        nm.NetworkConfig.ConnectionApproval = true;
+        transport.SetConnectionData("127.0.0.1", port, "0.0.0.0"); // tüm ağ kartlarından dinle
+        status = nm.StartHost() ? "" : "Host başlatılamadı (port kullanımda olabilir).";
+    }
+
+    public void StartClient()
+    {
+        if (!ParsePort()) return;
+        transport.SetConnectionData(address.Trim(), port);
+        status = nm.StartClient() ? "Bağlanılıyor..." : "İstemci başlatılamadı.";
+    }
+
+    // ---------------- Kodla bağlanma (Unity Relay / Sessions) ----------------
+
+    async System.Threading.Tasks.Task EnsureSignedIn()
+    {
+        if (UnityServices.State != ServicesInitializationState.Initialized)
+        {
+            // Aynı bilgisayarda birden fazla kopya açılınca kimlikler çakışmasın diye rastgele profil.
+            var options = new InitializationOptions();
+            options.SetProfile("p" + UnityEngine.Random.Range(0, 1000000));
+            await UnityServices.InitializeAsync(options);
+        }
+        if (!AuthenticationService.Instance.IsSignedIn)
+            await AuthenticationService.Instance.SignInAnonymouslyAsync();
+    }
+
+    public async void CreateCodeSession()
+    {
+        if (busy) return;
+        busy = true;
+        status = "Oda kuruluyor...";
+        try
+        {
+            await EnsureSignedIn();
+            PlayerSlots.Clear();
+            nm.ConnectionApprovalCallback = Approve;
+            nm.NetworkConfig.ConnectionApproval = true;
+            var options = new SessionOptions { MaxPlayers = PlayerSlots.Max }.WithRelayNetwork();
+            session = await MultiplayerService.Instance.CreateSessionAsync(options);
+            status = "";
+        }
+        catch (Exception e)
+        {
+            status = "Oda kurulamadı: " + e.Message;
+            Debug.LogException(e);
+        }
+        busy = false;
+    }
+
+    public async void JoinCodeSession()
+    {
+        string code = joinCodeInput.Trim().ToUpperInvariant();
+        if (busy || code.Length == 0) return;
+        busy = true;
+        status = "Odaya katılınıyor...";
+        try
+        {
+            await EnsureSignedIn();
+            session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code);
+            status = "";
+        }
+        catch (Exception e)
+        {
+            status = "Katılılamadı: " + e.Message;
+            Debug.LogException(e);
+        }
+        busy = false;
+    }
+
+    async void Leave()
+    {
+        if (session != null)
+        {
+            var s = session;
+            session = null;
+            try { await s.LeaveAsync(); }
+            catch (Exception e) { Debug.LogWarning("Oturumdan çıkış: " + e.Message); }
+        }
+        if (nm.IsListening) nm.Shutdown();
+        status = "";
+    }
+
+    bool ParsePort()
+    {
+        if (ushort.TryParse(portText, out port)) return true;
+        status = "Port geçersiz.";
+        return false;
+    }
+
+    void Approve(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
+    {
+        int s = PlayerSlots.Assign(request.ClientNetworkId);
+        if (s < 0)
+        {
+            response.Approved = false;
+            response.Reason = "Oda dolu (4/4).";
+            return;
+        }
+        response.Approved = true;
+        response.CreatePlayerObject = true;
+        response.Position = PlayerSlots.SpawnPosition(s);
+        response.Rotation = Quaternion.identity;
+    }
+
+    void OnClientDisconnect(ulong clientId)
+    {
+        if (nm.IsServer)
+        {
+            PlayerSlots.Release(clientId);
+        }
+        else if (clientId == nm.LocalClientId || !nm.IsConnectedClient)
+        {
+            session = null;
+            string reason = nm.DisconnectReason;
+            status = string.IsNullOrEmpty(reason) ? "Bağlantı koptu / host bulunamadı." : "Bağlantı reddedildi: " + reason;
+        }
+    }
+
+    // ---------------- Menü ----------------
+
+    void OnGUI()
+    {
+        if (titleStyle == null)
+        {
+            titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            textStyle = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = true };
+            buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18 };
+            fieldStyle = new GUIStyle(GUI.skin.textField) { fontSize = 18 };
+        }
+
+        if (!nm.IsClient && !nm.IsServer) DrawMenu();
+        else DrawSessionPanel();
+    }
+
+    void DrawMenu()
+    {
+        float w = 460f, h = 470f;
+        var r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
+        GUI.Box(r, GUIContent.none);
+        GUILayout.BeginArea(new Rect(r.x + 20, r.y + 15, w - 40, h - 30));
+
+        GUILayout.Label("KARTOPU YARIŞI", titleStyle, GUILayout.Height(40));
+        GUILayout.Space(4);
+
+        GUI.enabled = !busy;
+        GUILayout.Label("Kodla oyna (internet)", textStyle);
+        if (GUILayout.Button("Oda Kur", buttonStyle, GUILayout.Height(42))) CreateCodeSession();
+        GUILayout.BeginHorizontal();
+        joinCodeInput = GUILayout.TextField(joinCodeInput, 12, fieldStyle, GUILayout.Height(36), GUILayout.Width(200));
+        if (GUILayout.Button("Kodla Katıl", buttonStyle, GUILayout.Height(36))) JoinCodeSession();
+        GUILayout.EndHorizontal();
+
+        GUILayout.Space(14);
+        GUILayout.Label("IP ile oyna (aynı ağ / yedek)", textStyle);
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Host Ol", buttonStyle, GUILayout.Height(34), GUILayout.Width(120))) StartHost();
+        address = GUILayout.TextField(address, fieldStyle, GUILayout.Height(34));
+        portText = GUILayout.TextField(portText, fieldStyle, GUILayout.Width(64), GUILayout.Height(34));
+        GUILayout.EndHorizontal();
+        if (GUILayout.Button("IP ile Katıl", buttonStyle, GUILayout.Height(34))) StartClient();
+        GUI.enabled = true;
+
+        GUILayout.Space(8);
+        GUILayout.Label("Bu bilgisayarın IP'si: " + (localIps.Length > 0 ? string.Join(", ", localIps) : "bulunamadı"), textStyle);
+        if (!string.IsNullOrEmpty(status)) GUILayout.Label(status, textStyle);
+
+        GUILayout.EndArea();
+    }
+
+    void DrawSessionPanel()
+    {
+        var race = RaceManager.Instance;
+        var r = new Rect(16, 16, 330, (nm.IsServer ? 250 : 150) + (session != null ? 40 : 0));
+        GUI.Box(r, GUIContent.none);
+        GUILayout.BeginArea(new Rect(r.x + 12, r.y + 8, r.width - 24, r.height - 16));
+
+        string role = nm.IsHost ? "HOST" : "İSTEMCİ";
+        GUILayout.Label($"{role}   •   Oyuncu: {SnowballNetwork.All.Count}/{PlayerSlots.Max}", textStyle);
+        if (session != null)
+            GUILayout.Label($"ODA KODU:  {session.Code}", titleStyle, GUILayout.Height(36));
+        else if (nm.IsHost && localIps.Length > 0)
+            GUILayout.Label($"Katılmak için IP: {localIps[0]}  (port {port})", textStyle);
+        if (race) GUILayout.Label("Durum: " + StateName(race.State), textStyle);
+        if (!nm.IsServer && !nm.IsConnectedClient) GUILayout.Label(status, textStyle);
+
+        if (nm.IsServer && race)
+        {
+            GUILayout.Space(4);
+            if (race.State == RaceState.Lobi)
+            {
+                if (GUILayout.Button("Yarışı Başlat", buttonStyle, GUILayout.Height(36))) race.ServerStartRace();
+            }
+            else
+            {
+                if (GUILayout.Button("Yeniden Başlat", buttonStyle, GUILayout.Height(32))) race.ServerStartRace();
+                if (GUILayout.Button("Lobiye Dön", buttonStyle, GUILayout.Height(32))) race.ServerBackToLobby();
+            }
+        }
+
+        GUILayout.Space(4);
+        if (GUILayout.Button("Bağlantıyı Kes", buttonStyle, GUILayout.Height(30))) Leave();
+        GUILayout.EndArea();
+    }
+
+    static string StateName(RaceState s) =>
+        s == RaceState.Lobi ? "Lobi" : s == RaceState.GeriSayim ? "Geri sayım" : "Yarış";
+
+    static string[] FindLocalIPv4()
+    {
+        var list = new List<string>();
+        try
+        {
+            foreach (var ip in Dns.GetHostEntry(Dns.GetHostName()).AddressList)
+                if (ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
+                    list.Add(ip.ToString());
+        }
+        catch { /* ağ yoksa boş kalır */ }
+        return list.ToArray();
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "kartopu-kumanda-sunucu",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kartopu Yarışı telefon kumandası relay sunucusu",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cloudflared": "^0.9.0",
+    "qrcode-terminal": "^0.12.0",
+    "ws": "^8.18.0"
+  }
+}

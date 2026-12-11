@@ -1,0 +1,79 @@
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+/// <summary>
+/// Oyuncu girdisi: telefon kumandası (PhoneLink) bağlıysa onu, değilse klavyeyi kullanır.
+/// Kontrolcü girdinin nereden geldiğini bilmez.
+/// Yeni Input System ve eski Input Manager ile çalışır.
+/// </summary>
+[RequireComponent(typeof(SnowballController))]
+public class SnowballKeyboardInput : MonoBehaviour
+{
+    [Tooltip("R: sıfırla (online: sadece lobide), G: %15 büyüt, H: %15 küçült (test için).")]
+    public bool debugKeys = true;
+
+    SnowballController ball;
+    SnowballNetwork net;   // online prefab'da var, çevrimdışı sahnede yok
+
+    void Awake()
+    {
+        ball = GetComponent<SnowballController>();
+        net = GetComponent<SnowballNetwork>();
+    }
+
+    void Update()
+    {
+        bool online = net != null;
+        if (online && (!net.IsSpawned || !net.IsOwner)) return; // sadece kendi topumu yönetirim
+
+        bool left, right, up, down, reset, grow, shrink;
+#if ENABLE_INPUT_SYSTEM
+        var kb = Keyboard.current;
+        if (kb == null) return;
+        left = kb.aKey.isPressed || kb.leftArrowKey.isPressed;
+        right = kb.dKey.isPressed || kb.rightArrowKey.isPressed;
+        up = kb.wKey.isPressed || kb.upArrowKey.isPressed;
+        down = kb.sKey.isPressed || kb.downArrowKey.isPressed;
+        reset = kb.rKey.wasPressedThisFrame;
+        grow = kb.gKey.wasPressedThisFrame;
+        shrink = kb.hKey.wasPressedThisFrame;
+#else
+        left = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow);
+        right = Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow);
+        up = Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow);
+        down = Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow);
+        reset = Input.GetKeyDown(KeyCode.R);
+        grow = Input.GetKeyDown(KeyCode.G);
+        shrink = Input.GetKeyDown(KeyCode.H);
+#endif
+        float steer = (right ? 1f : 0f) - (left ? 1f : 0f);
+        float throttle = (up ? 1f : 0f) - (down ? 1f : 0f);
+
+        // Telefon bağlıysa onu kullan; bir tuşa basılırsa klavye öncelikli (GDD: klavye yedek).
+        var phone = PhoneLink.Instance;
+        bool keyHeld = left || right || up || down;
+        if (phone != null && phone.IsActive && !keyHeld)
+        {
+            steer = phone.Steer;
+            throttle = phone.Throttle;
+        }
+
+        if (online)
+        {
+            net.SubmitInput(steer, throttle);
+            if (!debugKeys) return;
+            if (reset) net.RequestResetRpc();
+            if (grow) net.RequestGrowRpc(0.15f);
+            if (shrink) net.RequestGrowRpc(-0.15f);
+            return;
+        }
+
+        ball.SetInput(steer, throttle);
+        if (!debugKeys) return;
+        if (reset) ball.ResetBall();
+        if (grow) ball.Grow(0.15f);
+        if (shrink) ball.Shrink(0.15f);
+    }
+}

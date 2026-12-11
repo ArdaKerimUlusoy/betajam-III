@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#cfe0f7">
+<title>Kartopu Kumanda</title>
+<style>
+  :root { --ink:#1f2b45; --snow:#f5f8fd; --sky:#cfe0f7; --fire:#ff6b5b; --buff:#6b8cff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+  html,body { margin:0; height:100%; background:var(--sky); color:var(--ink);
+    font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; touch-action:none; }
+  .screen { position:fixed; inset:0; display:none; }
+  .screen.on { display:flex; }
+
+  /* Giriş */
+  #join { flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:20px; text-align:center; }
+  #join h1 { margin:0; font-size:28px; letter-spacing:1px; }
+  #code { font-size:44px; width:220px; text-align:center; letter-spacing:12px; padding:8px; border-radius:14px;
+    border:3px solid var(--ink); background:var(--snow); color:var(--ink); }
+  .big { font-size:22px; font-weight:700; padding:14px 40px; border-radius:16px; border:0; background:var(--ink); color:#fff; }
+  #msg { min-height:22px; font-size:15px; opacity:.85; max-width:420px; }
+
+  /* Kumanda */
+  #pad { align-items:stretch; }
+  .btn { flex:0 0 30%; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:800;
+    color:#fff; border:0; margin:10px; border-radius:24px; letter-spacing:1px; }
+  #buff { background:var(--buff); }
+  #fire { background:var(--fire); }
+  .btn.down { filter:brightness(.8); transform:scale(.97); }
+  #mid { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+  #dial { width:150px; height:150px; border-radius:50%; background:var(--snow); position:relative; border:3px solid var(--ink); }
+  #dot { width:30px; height:30px; border-radius:50%; background:var(--ink); position:absolute; left:60px; top:60px; }
+  #state { font-size:14px; text-align:center; }
+  .row { display:flex; gap:8px; }
+  .small { font-size:13px; padding:6px 10px; border-radius:10px; border:2px solid var(--ink); background:var(--snow); color:var(--ink); }
+  .small.on { background:var(--ink); color:#fff; }
+
+  #rotate { flex-direction:column; align-items:center; justify-content:center; font-size:20px; text-align:center; padding:30px; }
+  @media (orientation: portrait) { body.playing #rotate { display:flex; z-index:5; background:var(--sky); } }
+</style>
+</head>
+<body>
+
+<div id="join" class="screen on">
+  <h1>KARTOPU KUMANDA</h1>
+  <div>Oyun ekranındaki 4 haneli kodu gir</div>
+  <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+  <button id="go" class="big">BAĞLAN</button>
+  <div id="msg"></div>
+</div>
+
+<div id="pad" class="screen">
+  <button id="buff" class="btn">BUFF</button>
+  <div id="mid">
+    <div id="dial"><div id="dot"></div></div>
+    <div id="state">Bağlı</div>
+    <div class="row">
+      <button id="cal" class="small">Kalibre et</button>
+      <button id="invS" class="small">Dönüş ters</button>
+      <button id="invT" class="small">Gaz ters</button>
+    </div>
+    <div style="font-size:12px;opacity:.7">Ekrana çift dokun = şu anki duruş "düz" olur</div>
+  </div>
+  <button id="fire" class="btn">KAR AT</button>
+</div>
+
+<div id="rotate" class="screen">Telefonu yan çevir (oyun kolu gibi tut)</div>
+
+<script>
+(() => {
+  // ---------- Ayarlar ----------
+  const SEND_HZ = 30;
+  const STEER_MAX_DEG = 30;   // bu kadar eğince tam dönüş
+  const THROTTLE_MAX_DEG = 25;
+  const DEAD = 0.08;          // ölü bölge
+  const SMOOTH = 0.35;        // yumuşatma (0..1, büyük = daha tepkili)
+  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                 (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  const $ = (id) => document.getElementById(id);
+  let ws = null, sendTimer = null, wakeLock = null;
+  let grav = null;                      // ekran eksenlerinde yerçekimi (normalize)
+  let roll0 = 0, pitch0 = 0, needCal = true;
+  let steer = 0, throttle = 0, fire = 0, buff = 0;
+  let invS = localStorage.getItem("invS") === "1";
+  let invT = localStorage.getItem("invT") === "1";
+
+  const params = new URLSearchParams(location.search);
+  const qrCode = params.get("code");
+  $("code").value = qrCode || localStorage.getItem("code") || "";
+  if (qrCode) {
+    // QR'dan gelindi: kod hazır, sadece bir dokunuş (iOS sensör izni için şart).
+    $("code").style.display = "none";
+    document.querySelector("#join > div").textContent = "Kod " + qrCode + " hazır. Telefonu yan tutup başla.";
+    $("go").textContent = "BAŞLA";
+  }
+
+  // ---------- Sensör ----------
+  function screenAngle() {
+    if (screen.orientation && typeof screen.orientation.angle === "number") return screen.orientation.angle;
+    return typeof window.orientation === "number" ? window.orientation : 0;
+  }
+
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    let x = a.x, y = a.y, z = a.z;
+    if (IS_IOS) { x = -x; y = -y; z = -z; } // iOS işaretleri ters
+    // Cihaz eksenlerinden ekran eksenlerine çevir.
+    const r = screenAngle() * Math.PI / 180;
+    const sx = x * Math.cos(r) - y * Math.sin(r);
+    const sy = x * Math.sin(r) + y * Math.cos(r);
+    const len = Math.hypot(sx, sy, z) || 1;
+    grav = { x: sx / len, y: sy / len, z: z / len };
+    if (needCal) calibrate();
+  }
+
+  function angles() {
+    const roll = Math.asin(Math.max(-1, Math.min(1, grav.x)));   // sağa/sola eğim
+    const pitch = Math.atan2(grav.z, grav.y);                     // öne/arkaya eğim
+    return { roll, pitch };
+  }
+
+  function calibrate() {
+    if (!grav) return;
+    const { roll, pitch } = angles();
+    roll0 = roll; pitch0 = pitch; needCal = false;
+    if (navigator.vibrate) navigator.vibrate(40);
+  }
+
+  function shape(v) {
+    const s = Math.sign(v), m = Math.abs(v);
+    if (m < DEAD) return 0;
+    return s * Math.min(1, (m - DEAD) / (1 - DEAD));
+  }
+
+  function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+
+  function tick() {
+    if (grav) {
+      const { roll, pitch } = angles();
+      // Sağ kenar aşağı → sağa dön; üst kenar ileri (senden uzağa) → gaz.
+      let s = shape(-(roll - roll0) / (STEER_MAX_DEG * Math.PI / 180));
+      let t = shape(wrap(pitch - pitch0) / (THROTTLE_MAX_DEG * Math.PI / 180));
+      if (invS) s = -s;
+      if (invT) t = -t;
+      steer += (s - steer) * SMOOTH;
+      throttle += (t - throttle) * SMOOTH;
+      $("dot").style.left = (60 + steer * 58) + "px";
+      $("dot").style.top = (60 - throttle * 58) + "px";
+    }
+    if (ws && ws.readyState === 1)
+      ws.send(JSON.stringify({ type: "input", s: +steer.toFixed(3), t: +throttle.toFixed(3), f: fire, b: buff }));
+  }
+
+  // ---------- Bağlantı ----------
+  async function requestSensors() {
+    // iOS: izin bir butona dokunarak istenmeli.
+    try {
+      if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+        const p = await DeviceMotionEvent.requestPermission();
+        if (p !== "granted") throw new Error("Hareket sensörü izni verilmedi.");
+      }
+    } catch (e) { msg(e.message || "Sensör izni alınamadı."); return false; }
+    if (!window.isSecureContext) { msg("Sayfa HTTPS değil; sensörler çalışmaz. Terminaldeki https adresini kullan."); return false; }
+    window.addEventListener("devicemotion", onMotion);
+    return true;
+  }
+
+  async function connect() {
+    const code = $("code").value.trim();
+    if (!/^\d{4}$/.test(code)) return msg("4 haneli kodu gir.");
+    localStorage.setItem("code", code);
+    if (!(await requestSensors())) return;
+
+    msg("Bağlanılıyor...");
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${location.host}/ws?role=phone&code=${code}`);
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.type === "ok") startPad();
+      else if (m.type === "error") msg(m.message);
+      else if (m.type === "gameLeft") msg("Oyun kapandı.");
+    };
+    ws.onclose = () => { stopPad(); if (!$("msg").textContent) msg("Bağlantı koptu."); };
+    ws.onerror = () => msg("Sunucuya ulaşılamadı.");
+  }
+
+  async function startPad() {
+    show("pad");
+    document.body.classList.add("playing");
+    needCal = true;
+    $("state").textContent = "Bağlı — kod " + $("code").value;
+    clearInterval(sendTimer);
+    sendTimer = setInterval(tick, 1000 / SEND_HZ);
+    try { await document.documentElement.requestFullscreen?.(); } catch {}
+    try { await screen.orientation?.lock?.("landscape"); } catch {}
+    try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  }
+
+  function stopPad() {
+    clearInterval(sendTimer);
+    document.body.classList.remove("playing");
+    show("join");
+    try { wakeLock?.release(); } catch {}
+  }
+
+  function show(id) {
+    for (const s of document.querySelectorAll(".screen")) s.classList.remove("on");
+    $(id).classList.add("on");
+  }
+  function msg(t) { $("msg").textContent = t; }
+
+  // ---------- Butonlar ----------
+  function holdButton(el, onPress) {
+    const down = (e) => { e.preventDefault(); el.classList.add("down"); onPress(); if (navigator.vibrate) navigator.vibrate(25); };
+    const up = (e) => { e.preventDefault(); el.classList.remove("down"); };
+    el.addEventListener("touchstart", down, { passive: false });
+    el.addEventListener("touchend", up, { passive: false });
+    el.addEventListener("mousedown", down);
+    el.addEventListener("mouseup", up);
+  }
+  holdButton($("fire"), () => fire++);
+  holdButton($("buff"), () => buff++);
+
+  function toggle(el, get, set, key) {
+    const paint = () => el.classList.toggle("on", get());
+    paint();
+    el.onclick = () => { set(!get()); localStorage.setItem(key, get() ? "1" : "0"); paint(); };
+  }
+  toggle($("invS"), () => invS, (v) => (invS = v), "invS");
+  toggle($("invT"), () => invT, (v) => (invT = v), "invT");
+  $("cal").onclick = calibrate;
+
+  // Çift dokunma = kalibrasyon (GDD)
+  let lastTap = 0;
+  $("mid").addEventListener("touchend", () => {
+    const now = Date.now();
+    if (now - lastTap < 300) calibrate();
+    lastTap = now;
+  });
+
+  $("go").onclick = connect;
+  $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState === "visible" && ws && ws.readyState === 1) {
+      try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+    }
+  });
+})();
+</script>
+</body>
+</html>

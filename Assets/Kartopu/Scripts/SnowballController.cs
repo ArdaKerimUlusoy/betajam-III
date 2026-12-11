@@ -1,0 +1,332 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+public enum SnowballTier { Kucuk, Orta, Buyuk, Dev }
+
+/// <summary>
+/// Kartopu: hareket + büyüme + boyut kademeleri.
+/// Kök obje fizik içindir ve DÖNMEZ (freezeRotation). Yuvarlanma görüntüsü "visual" child'ında yapılır.
+/// Böylece yön (heading) kontrolü fizikten bağımsız ve netcode'a uygun kalır.
+/// SphereCollider yarıçapı 0.5 sabit; boyut = çap = transform ölçeği.
+/// </summary>
+[RequireComponent(typeof(Rigidbody), typeof(SphereCollider))]
+public class SnowballController : MonoBehaviour
+{
+    [Header("Referanslar")]
+    [Tooltip("Görsel (child). Kök obje dönmez; yuvarlanmayı SnowballVisualRoll yapar.")]
+    public Transform visual;
+
+    [Header("Boyut (çap, metre)")]
+    public float startSize = 1f;
+    [Tooltip("Mutlak taban: bundan küçük olamaz.")]
+    public float minSize = 0.4f;
+    [Tooltip("Dev tavanı: büyüme burada durur.")]
+    public float maxSize = 3f;
+    [Tooltip("Bunun altı = Küçük kademe (debuff).")]
+    public float smallBelow = 0.8f;
+    [Tooltip("Bundan itibaren = Büyük.")]
+    public float largeFrom = 1.6f;
+    [Tooltip("Bundan itibaren = Dev.")]
+    public float giantFrom = 2.6f;
+    [Tooltip("Görsel boyutun hedef boyuta yaklaşma hızı.")]
+    public float sizeLerpSpeed = 6f;
+    [Tooltip("Çap 1 iken kütle. Kütle ~ çap² ile artar (çarpışmalarda büyük top ağır basar).")]
+    public float baseMass = 1f;
+
+    [Header("Büyüme")]
+    [Tooltip("Yerde yuvarlanılan her metre için çap artışı.")]
+    public float growthPerMeter = 0.0025f;
+    [Tooltip("Genel çarpan (ileride Kar Fırtınası buff'ı bunu 2 yapacak).")]
+    public float growthMultiplier = 1f;
+
+    [Header("Hareket")]
+    [Tooltip("W ile ileri ivme (m/s²).")]
+    public float acceleration = 14f;
+    [Tooltip("S ile fren (m/s²).")]
+    public float brakeDeceleration = 20f;
+    [Tooltip("Gaz yokken yavaşlama (m/s²).")]
+    public float coastDeceleration = 1.5f;
+    [Tooltip("Gaz olmadan da ileri iter — düz zeminde yokuşu taklit etmek için. 0 = kapalı.")]
+    public float autoForwardAccel = 0f;
+    public float baseMaxSpeed = 20f;
+    [Tooltip("Azami hızın üstündeyken (ör. büyüyünce) ne kadar hızlı düşsün.")]
+    public float overspeedDeceleration = 6f;
+    [Tooltip("Dönüş hızı (derece/sn).")]
+    public float turnSpeed = 110f;
+    [Tooltip("Yana kaymayı ne kadar hızlı siler. Düşük = daha kaygan.")]
+    public float lateralGrip = 5f;
+    [Tooltip("Girdinin yumuşatılması (jiroskopta da işe yarayacak).")]
+    public float inputResponse = 6f;
+    [Tooltip("Ek yerçekimi; top havada süzülmesin.")]
+    public float extraGravity = 15f;
+    public LayerMask groundMask = ~0;
+
+    [Header("Boyuta göre çarpanlar (yatay eksen = çap)")]
+    public AnimationCurve maxSpeedBySize = new AnimationCurve(
+        new Keyframe(0.4f, 1f), new Keyframe(1f, 1f), new Keyframe(1.6f, 0.95f),
+        new Keyframe(2.6f, 0.8f), new Keyframe(3f, 0.7f));
+    public AnimationCurve accelBySize = new AnimationCurve(
+        new Keyframe(0.4f, 1.1f), new Keyframe(1f, 1f), new Keyframe(1.6f, 0.85f), new Keyframe(3f, 0.6f));
+    public AnimationCurve steerBySize = new AnimationCurve(
+        new Keyframe(0.4f, 0.8f), new Keyframe(0.8f, 1f), new Keyframe(1.6f, 0.9f), new Keyframe(3f, 0.6f));
+
+    [Header("Küçük kademe debuff")]
+    [Tooltip("Küçükken direksiyona eklenen rastgele sapma (derece/sn).")]
+    public float smallWobble = 35f;
+    [Tooltip("Küçükken yol tutuş çarpanı.")]
+    public float smallGripMultiplier = 0.5f;
+
+    // ---- Dışarıya açık durum ----
+    public float CurrentSize { get; private set; }
+    public float TargetSize { get; private set; }
+    public float Radius => CurrentSize * 0.5f;
+    public SnowballTier Tier { get; private set; }
+    public bool IsGrounded { get; private set; }
+    public bool InSnowPile => piles.Count > 0;
+    public float Speed { get; private set; }
+    public float Heading => heading;
+    public Vector3 Forward => Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
+    public float DistanceRolled { get; private set; }
+    public bool CanThrow => Tier != SnowballTier.Kucuk;
+    /// <summary>true ise fizik bu makinede çalışmaz; durum ağdan gelir (online istemci).</summary>
+    public bool IsRemote { get; private set; }
+
+    /// <summary>(eski, yeni) kademe.</summary>
+    public event Action<SnowballTier, SnowballTier> TierChanged;
+
+    Rigidbody rb;
+    SphereCollider col;
+    float heading;
+    float steerInput, throttleInput;   // ham girdi
+    float steer, throttle;             // yumuşatılmış
+    Vector3 groundNormal = Vector3.up;
+    Vector3 spawnPosition;
+    float spawnHeading;
+    float wobbleSeed;
+    readonly HashSet<SnowPile> piles = new HashSet<SnowPile>();
+
+    Vector3 Velocity
+    {
+#if UNITY_6000_0_OR_NEWER
+        get => rb.linearVelocity;
+        set => rb.linearVelocity = value;
+#else
+        get => rb.velocity;
+        set => rb.velocity = value;
+#endif
+    }
+
+    void Awake()
+    {
+        rb = GetComponent<Rigidbody>();
+        col = GetComponent<SphereCollider>();
+        col.radius = 0.5f;
+        col.center = Vector3.zero;
+
+        rb.useGravity = true;
+        rb.freezeRotation = true;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+#if UNITY_6000_0_OR_NEWER
+        rb.linearDamping = 0f;
+        rb.angularDamping = 0f;
+#else
+        rb.drag = 0f;
+        rb.angularDrag = 0f;
+#endif
+
+        heading = transform.eulerAngles.y;
+        spawnPosition = transform.position;
+        spawnHeading = heading;
+        wobbleSeed = UnityEngine.Random.value * 100f;
+
+        CurrentSize = TargetSize = Mathf.Clamp(startSize, minSize, maxSize);
+        ApplyScale();
+        Tier = ComputeTier(CurrentSize);
+    }
+
+    /// <summary>steer: -1 sol .. +1 sağ, throttle: -1 fren .. +1 gaz.</summary>
+    public void SetInput(float steerValue, float throttleValue)
+    {
+        steerInput = Mathf.Clamp(steerValue, -1f, 1f);
+        throttleInput = Mathf.Clamp(throttleValue, -1f, 1f);
+    }
+
+    void FixedUpdate()
+    {
+        if (IsRemote) return;
+        float dt = Time.fixedDeltaTime;
+        float k = 1f - Mathf.Exp(-inputResponse * dt);
+        steer = Mathf.Lerp(steer, steerInput, k);
+        throttle = Mathf.Lerp(throttle, throttleInput, k);
+
+        IsGrounded = CheckGround(out groundNormal);
+
+        // --- Yön ---
+        float steerMul = steerBySize.Evaluate(CurrentSize);
+        float wobble = 0f;
+        if (Tier == SnowballTier.Kucuk)
+            wobble = (Mathf.PerlinNoise(Time.time * 1.3f, wobbleSeed) - 0.5f) * 2f * smallWobble;
+        heading += (steer * turnSpeed * steerMul + wobble) * dt;
+
+        // --- Hız ---
+        Vector3 v = Velocity;
+        Vector3 n = IsGrounded ? groundNormal : Vector3.up;
+        Vector3 fwd = Vector3.ProjectOnPlane(Forward, n).normalized;
+        Vector3 right = Vector3.Cross(n, fwd);
+
+        float fwdSpeed = Vector3.Dot(v, fwd);
+        float sideSpeed = Vector3.Dot(v, right);
+        float normalSpeed = Vector3.Dot(v, n);
+
+        if (IsGrounded)
+        {
+            float maxSpeed = baseMaxSpeed * maxSpeedBySize.Evaluate(CurrentSize);
+            float accel = acceleration * accelBySize.Evaluate(CurrentSize);
+            float push = autoForwardAccel + Mathf.Max(0f, throttle) * accel;
+
+            if (fwdSpeed > maxSpeed)
+                fwdSpeed = Mathf.MoveTowards(fwdSpeed, maxSpeed, overspeedDeceleration * dt);
+            else
+                fwdSpeed = Mathf.Min(fwdSpeed + push * dt, maxSpeed);
+
+            if (throttle < -0.05f)
+                fwdSpeed = Mathf.MoveTowards(fwdSpeed, 0f, brakeDeceleration * -throttle * dt);
+            else if (push < 0.01f)
+                fwdSpeed = Mathf.MoveTowards(fwdSpeed, 0f, coastDeceleration * dt);
+
+            fwdSpeed = Mathf.Max(fwdSpeed, 0f); // geri vites yok
+
+            float grip = lateralGrip * (Tier == SnowballTier.Kucuk ? smallGripMultiplier : 1f);
+            sideSpeed = Mathf.Lerp(sideSpeed, 0f, 1f - Mathf.Exp(-grip * dt));
+
+            Velocity = fwd * fwdSpeed + right * sideSpeed + n * normalSpeed;
+        }
+
+        rb.AddForce(Vector3.down * extraGravity, ForceMode.Acceleration);
+
+        Vector3 planar = Vector3.ProjectOnPlane(Velocity, n);
+        Speed = planar.magnitude;
+
+        // --- Büyüme ---
+        if (IsGrounded)
+        {
+            float dist = Speed * dt;
+            DistanceRolled += dist;
+            float mult = growthMultiplier * PileMultiplier();
+            if (TargetSize < maxSize)
+                TargetSize = Mathf.Min(maxSize, TargetSize + growthPerMeter * mult * dist);
+        }
+
+        float prevSize = CurrentSize;
+        CurrentSize = Mathf.Lerp(CurrentSize, TargetSize, 1f - Mathf.Exp(-sizeLerpSpeed * dt));
+        if (!Mathf.Approximately(prevSize, CurrentSize))
+        {
+            ApplyScale();
+            // Büyürken top zemine gömülmesin: yarıçap farkı kadar yukarı it.
+            float grow = (CurrentSize - prevSize) * 0.5f;
+            if (grow > 0f && IsGrounded)
+                rb.position += n * grow;
+        }
+
+        UpdateTier();
+    }
+
+    // ---------------- Boyut API'si (engeller, kar atma, buff'lar kullanacak) ----------------
+
+    /// <summary>Hedef boyutu yüzde olarak büyüt (0.1 = %10). Tavanı aşmaz.</summary>
+    public void Grow(float fraction) => SetSize(TargetSize * (1f + fraction));
+
+    /// <summary>Hedef boyutu yüzde olarak küçült (0.08 = %8, kar atma).</summary>
+    public void Shrink(float fraction) => SetSize(TargetSize * (1f - fraction));
+
+    public void SetSize(float size) => TargetSize = Mathf.Clamp(size, minSize, maxSize);
+
+    public void ResetBall()
+    {
+        Velocity = Vector3.zero;
+        rb.position = spawnPosition;
+        transform.position = spawnPosition;
+        heading = spawnHeading;
+        steer = throttle = 0f;
+        CurrentSize = TargetSize = Mathf.Clamp(startSize, minSize, maxSize);
+        DistanceRolled = 0f;
+        ApplyScale();
+        UpdateTier();
+    }
+
+    /// <summary>Başlangıç noktası (online'da her oyuncunun kendi sırası).</summary>
+    public void SetSpawnPoint(Vector3 position, float spawnYaw)
+    {
+        spawnPosition = position;
+        spawnHeading = spawnYaw;
+        heading = spawnYaw;
+    }
+
+    // ---------------- Online ----------------
+
+    public void SetRemote(bool remote) => IsRemote = remote;
+
+    /// <summary>İstemcide: sunucudan gelen durumu uygula (ölçeği NetworkTransform taşır).</summary>
+    public void ApplyRemoteState(float size, float remoteHeading, float speed)
+    {
+        CurrentSize = TargetSize = size;
+        heading = remoteHeading;
+        Speed = speed;
+        UpdateTier();
+    }
+
+    // ---------------- Kar yığını ----------------
+
+    public void EnterSnowPile(SnowPile pile) { if (pile) piles.Add(pile); }
+    public void ExitSnowPile(SnowPile pile) { piles.Remove(pile); }
+
+    float PileMultiplier()
+    {
+        if (piles.Count == 0) return 1f;
+        piles.RemoveWhere(p => p == null || !p.isActiveAndEnabled);
+        float m = 1f;
+        foreach (var p in piles) m = Mathf.Max(m, p.growthMultiplier);
+        return m;
+    }
+
+    // ---------------- Yardımcılar ----------------
+
+    void ApplyScale()
+    {
+        transform.localScale = Vector3.one * CurrentSize;
+        rb.mass = baseMass * CurrentSize * CurrentSize;
+    }
+
+    bool CheckGround(out Vector3 normal)
+    {
+        float r = Radius;
+        // Kendi collider'ı başlangıçta örtüştüğü için SphereCast onu yok sayar.
+        if (Physics.SphereCast(rb.position, r * 0.9f, Vector3.down, out RaycastHit hit,
+                r * 0.1f + 0.15f, groundMask, QueryTriggerInteraction.Ignore))
+        {
+            normal = hit.normal;
+            return true;
+        }
+        normal = Vector3.up;
+        return false;
+    }
+
+    SnowballTier ComputeTier(float size)
+    {
+        if (size < smallBelow) return SnowballTier.Kucuk;
+        if (size >= giantFrom) return SnowballTier.Dev;
+        if (size >= largeFrom) return SnowballTier.Buyuk;
+        return SnowballTier.Orta;
+    }
+
+    void UpdateTier()
+    {
+        var newTier = ComputeTier(CurrentSize);
+        if (newTier == Tier) return;
+        var old = Tier;
+        Tier = newTier;
+        TierChanged?.Invoke(old, newTier);
+    }
+}
