@@ -86,6 +86,7 @@ public class RaceManager : NetworkBehaviour
     IEnumerator CountdownRoutine()
     {
         foreach (var p in SnowballNetwork.All) p.ServerReset();
+        Obstacle.ResetAll(); // kırılan engeller geri gelsin
         state.Value = RaceState.GeriSayim;
         for (int i = countdownSeconds; i > 0; i--)
         {

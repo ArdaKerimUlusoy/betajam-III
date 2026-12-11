@@ -60,10 +60,15 @@ public class SnowballDebugHUD : MonoBehaviour
             if (ball.InSnowPile) state += "  •  KAR YIĞINI (hızlı büyüme)";
             GUI.Label(new Rect(x, y + 88, w, 24), state, small);
         }
-        GUI.Label(new Rect(x, y + 112, w, 24), ball.CanThrow ? "Kar atabilir" : "Kar ATAMAZ (çok küçük)", small);
+        var thr = ball.GetComponent<SnowballThrower>();
+        string throwText = !ball.CanThrow ? "Kar ATAMAZ (çok küçük)"
+            : thr && !ball.IsRemote && thr.CooldownRemaining > 0f ? $"Kar at: {thr.CooldownRemaining:0.0} sn"
+            : "Kar at: hazır (Space)";
+        if (ball.IsSlowed) throwText += "   •   YAVAŞLADIN!";
+        GUI.Label(new Rect(x, y + 112, w, 24), throwText, small);
 
         GUI.Label(new Rect(20, Screen.height - 34, 700, 24),
-            "W/S: gaz/fren   A/D: dön   R: sıfırla   G/H: büyüt/küçült (test)", small);
+            "W/S: gaz/fren   A/D: dön   Space: kar at   R: sıfırla   G/H: büyüt/küçült (test)", small);
     }
 
     static void Fill(Rect r, Color c)

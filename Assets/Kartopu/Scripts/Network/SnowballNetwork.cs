@@ -29,6 +29,7 @@ public class SnowballNetwork : NetworkBehaviour
     public SnowballController Ball => ball;
 
     SnowballController ball;
+    SnowballThrower thrower;
     NetworkTransform netTransform;
     Rigidbody rb;
     Renderer visualRenderer;
@@ -39,6 +40,8 @@ public class SnowballNetwork : NetworkBehaviour
         ball = GetComponent<SnowballController>();
         netTransform = GetComponent<NetworkTransform>();
         rb = GetComponent<Rigidbody>();
+        thrower = GetComponent<SnowballThrower>();
+        if (!thrower) thrower = gameObject.AddComponent<SnowballThrower>();
         if (ball.visual) visualRenderer = ball.visual.GetComponent<Renderer>();
     }
 
@@ -48,6 +51,8 @@ public class SnowballNetwork : NetworkBehaviour
 
         if (IsServer)
         {
+            thrower.Thrown += OnServerThrown;
+            thrower.Ended += OnServerThrowEnded;
             slot.Value = PlayerSlots.GetSlot(OwnerClientId);
             ball.SetSpawnPoint(transform.position, transform.eulerAngles.y);
         }
@@ -71,6 +76,8 @@ public class SnowballNetwork : NetworkBehaviour
     {
         All.Remove(this);
         slot.OnValueChanged -= OnSlotChanged;
+        thrower.Thrown -= OnServerThrown;
+        thrower.Ended -= OnServerThrowEnded;
     }
 
     /// <summary>Sahip tarafında: girdiyi sunucuya gönder.</summary>
@@ -126,6 +133,37 @@ public class SnowballNetwork : NetworkBehaviour
         if (fraction >= 0f) ball.Grow(fraction);
         else ball.Shrink(-fraction);
     }
+
+    // ---------------- Kar atma ----------------
+
+    [Rpc(SendTo.Server)]
+    public void RequestThrowRpc()
+    {
+        if (RaceManager.Instance && !RaceManager.Instance.InputAllowed) return; // geri sayımda atış yok
+        thrower.TryThrow();
+    }
+
+    void OnServerThrown(int id, Vector3 position, Vector3 velocity, SnowballController target)
+    {
+        ulong targetId = ulong.MaxValue;
+        if (target && target.TryGetComponent(out NetworkObject no)) targetId = no.NetworkObjectId;
+        SpawnThrowRpc(id, position, velocity, targetId);
+    }
+
+    void OnServerThrowEnded(int id, Vector3 position, bool hit) => EndThrowRpc(id, position, hit);
+
+    [Rpc(SendTo.NotServer)]
+    void SpawnThrowRpc(int id, Vector3 position, Vector3 velocity, ulong targetId)
+    {
+        SnowballController target = null;
+        if (targetId != ulong.MaxValue &&
+            NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(targetId, out var no))
+            target = no.GetComponent<SnowballController>();
+        thrower.SpawnVisual(id, position, velocity, target);
+    }
+
+    [Rpc(SendTo.NotServer)]
+    void EndThrowRpc(int id, Vector3 position, bool hit) => thrower.EndVisual(id, position, hit);
 
     // ---------------- Görünüm ----------------
 

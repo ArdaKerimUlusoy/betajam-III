@@ -16,11 +16,14 @@ public class SnowballKeyboardInput : MonoBehaviour
 
     SnowballController ball;
     SnowballNetwork net;   // online prefab'da var, çevrimdışı sahnede yok
+    SnowballThrower thrower;
 
     void Awake()
     {
         ball = GetComponent<SnowballController>();
         net = GetComponent<SnowballNetwork>();
+        thrower = GetComponent<SnowballThrower>();
+        if (!thrower) thrower = gameObject.AddComponent<SnowballThrower>();
     }
 
     void Update()
@@ -28,7 +31,7 @@ public class SnowballKeyboardInput : MonoBehaviour
         bool online = net != null;
         if (online && (!net.IsSpawned || !net.IsOwner)) return; // sadece kendi topumu yönetirim
 
-        bool left, right, up, down, reset, grow, shrink;
+        bool left, right, up, down, reset, grow, shrink, fire;
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
         if (kb == null) return;
@@ -37,6 +40,7 @@ public class SnowballKeyboardInput : MonoBehaviour
         up = kb.wKey.isPressed || kb.upArrowKey.isPressed;
         down = kb.sKey.isPressed || kb.downArrowKey.isPressed;
         reset = kb.rKey.wasPressedThisFrame;
+        fire = kb.spaceKey.wasPressedThisFrame;
         grow = kb.gKey.wasPressedThisFrame;
         shrink = kb.hKey.wasPressedThisFrame;
 #else
@@ -45,6 +49,7 @@ public class SnowballKeyboardInput : MonoBehaviour
         up = Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow);
         down = Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow);
         reset = Input.GetKeyDown(KeyCode.R);
+        fire = Input.GetKeyDown(KeyCode.Space);
         grow = Input.GetKeyDown(KeyCode.G);
         shrink = Input.GetKeyDown(KeyCode.H);
 #endif
@@ -59,10 +64,12 @@ public class SnowballKeyboardInput : MonoBehaviour
             steer = phone.Steer;
             throttle = phone.Throttle;
         }
+        if (phone != null && phone.FirePressed) fire = true;
 
         if (online)
         {
             net.SubmitInput(steer, throttle);
+            if (fire) net.RequestThrowRpc();
             if (!debugKeys) return;
             if (reset) net.RequestResetRpc();
             if (grow) net.RequestGrowRpc(0.15f);
@@ -71,6 +78,7 @@ public class SnowballKeyboardInput : MonoBehaviour
         }
 
         ball.SetInput(steer, throttle);
+        if (fire) thrower.TryThrow();
         if (!debugKeys) return;
         if (reset) ball.ResetBall();
         if (grow) ball.Grow(0.15f);

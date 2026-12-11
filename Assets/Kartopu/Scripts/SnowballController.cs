@@ -92,6 +92,12 @@ public class SnowballController : MonoBehaviour
     /// <summary>true ise fizik bu makinede çalışmaz; durum ağdan gelir (online istemci).</summary>
     public bool IsRemote { get; private set; }
 
+    /// <summary>Sahnedeki tüm toplar (kar atma hedefi bulmak için).</summary>
+    public static readonly List<SnowballController> All = new List<SnowballController>();
+
+    /// <summary>Yavaşlama etkisi (engel/isabet) sürüyor mu?</summary>
+    public bool IsSlowed => slowTimer > 0f;
+
     /// <summary>(eski, yeni) kademe.</summary>
     public event Action<SnowballTier, SnowballTier> TierChanged;
 
@@ -105,6 +111,8 @@ public class SnowballController : MonoBehaviour
     float spawnHeading;
     float wobbleSeed;
     readonly HashSet<SnowPile> piles = new HashSet<SnowPile>();
+    float slowTimer, slowMultiplier = 1f;
+    Vector3 lastVelocity; // çarpışmadan önceki hız (ezme sonrası geri vermek için)
 
     Vector3 Velocity
     {
@@ -146,6 +154,9 @@ public class SnowballController : MonoBehaviour
         Tier = ComputeTier(CurrentSize);
     }
 
+    void OnEnable() => All.Add(this);
+    void OnDisable() => All.Remove(this);
+
     /// <summary>steer: -1 sol .. +1 sağ, throttle: -1 fren .. +1 gaz.</summary>
     public void SetInput(float steerValue, float throttleValue)
     {
@@ -183,6 +194,7 @@ public class SnowballController : MonoBehaviour
         if (IsGrounded)
         {
             float maxSpeed = baseMaxSpeed * maxSpeedBySize.Evaluate(CurrentSize);
+            if (slowTimer > 0f) maxSpeed *= slowMultiplier;
             float accel = acceleration * accelBySize.Evaluate(CurrentSize);
             float push = autoForwardAccel + Mathf.Max(0f, throttle) * accel;
 
@@ -205,6 +217,8 @@ public class SnowballController : MonoBehaviour
         }
 
         rb.AddForce(Vector3.down * extraGravity, ForceMode.Acceleration);
+        if (slowTimer > 0f) slowTimer -= dt;
+        lastVelocity = Velocity;
 
         Vector3 planar = Vector3.ProjectOnPlane(Velocity, n);
         Speed = planar.magnitude;
@@ -243,6 +257,33 @@ public class SnowballController : MonoBehaviour
 
     public void SetSize(float size) => TargetSize = Mathf.Clamp(size, minSize, maxSize);
 
+    /// <summary>
+    /// Yavaşlat: hız anında speedKeep ile çarpılır, duration boyunca azami hız da düşük kalır.
+    /// (0.7 = hızın %70'i kalır.)
+    /// </summary>
+    public void ApplySlow(float speedKeep, float duration)
+    {
+        if (IsRemote) return;
+        Vector3 v = Velocity;
+        Velocity = new Vector3(v.x * speedKeep, v.y, v.z * speedKeep);
+        if (slowTimer <= 0f || speedKeep < slowMultiplier) slowMultiplier = speedKeep;
+        slowTimer = Mathf.Max(slowTimer, duration);
+    }
+
+    /// <summary>Engel ezilince çarpışmanın yediği hızı geri ver.</summary>
+    public void RestoreVelocity(float keep)
+    {
+        if (IsRemote) return;
+        Velocity = new Vector3(lastVelocity.x * keep, Velocity.y, lastVelocity.z * keep);
+    }
+
+    void OnCollisionEnter(Collision collision)
+    {
+        if (IsRemote) return;
+        var obstacle = collision.collider.GetComponentInParent<Obstacle>();
+        if (obstacle) obstacle.HandleHit(this);
+    }
+
     public void ResetBall()
     {
         Velocity = Vector3.zero;
@@ -250,6 +291,7 @@ public class SnowballController : MonoBehaviour
         transform.position = spawnPosition;
         heading = spawnHeading;
         steer = throttle = 0f;
+        slowTimer = 0f;
         CurrentSize = TargetSize = Mathf.Clamp(startSize, minSize, maxSize);
         DistanceRolled = 0f;
         ApplyScale();

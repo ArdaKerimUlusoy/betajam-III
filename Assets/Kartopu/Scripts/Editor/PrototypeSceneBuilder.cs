@@ -39,6 +39,8 @@ public static class PrototypeSceneBuilder
         var mats = CreateMaterials();
         CreateEnvironment(mats);
 
+        PlaceObstacles();
+
         var ball = CreateBall(mats, "Kartopu");
         ball.transform.position = new Vector3(0f, 0.55f, 0f);
 
@@ -58,6 +60,8 @@ public static class PrototypeSceneBuilder
         var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
         var mats = CreateMaterials();
         CreateEnvironment(mats);
+
+        PlaceObstacles();
 
         // Başlangıç çizgisi (4 oyuncu yan yana dizilir).
         var line = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -106,6 +110,131 @@ public static class PrototypeSceneBuilder
         AssetDatabase.SaveAssets();
         Selection.activeGameObject = nmGo;
         Debug.Log("Kartopu: online sahne kuruldu → " + OnlineScene + " (Build Settings'e de eklendi).");
+    }
+
+    // ---------------- Engeller ----------------
+
+    [MenuItem("Kartopu/Engelleri Yerleştir (açık sahneye)")]
+    public static void PlaceObstaclesMenu()
+    {
+        PlaceObstacles();
+        var scene = EditorSceneManager.GetActiveScene();
+        EditorSceneManager.MarkSceneDirty(scene);
+        if (!string.IsNullOrEmpty(scene.path)) EditorSceneManager.SaveScene(scene);
+        Debug.Log("Kartopu: engeller yerleştirildi. 'Engeller' objesinin altından istediğini taşıyabilir/silebilirsin.");
+    }
+
+    /// <summary>Taş/Kaya/Ağaç prefab'larını hazırla ve açık sahneye dağıt (eskileri silinir).</summary>
+    static void PlaceObstacles()
+    {
+        EnsureFolder("Assets/Kartopu");
+        EnsureFolder(Folder);
+        var prefabs = CreateObstaclePrefabs();
+
+        var old = GameObject.Find("Engeller");
+        if (old) Object.DestroyImmediate(old);
+        var root = new GameObject("Engeller");
+
+        var rng = new System.Random(42);
+        void Scatter(GameObject prefab, int count, float scaleMin, float scaleMax)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                // Başlangıç alanını (yarıçap 14 m) boş bırak.
+                float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float dist = Mathf.Lerp(14f, 150f, Mathf.Sqrt((float)rng.NextDouble()));
+                var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                go.transform.SetParent(root.transform, true);
+                go.transform.position = new Vector3(Mathf.Cos(ang) * dist, go.transform.position.y, Mathf.Sin(ang) * dist);
+                go.transform.rotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f);
+                go.transform.localScale *= Mathf.Lerp(scaleMin, scaleMax, (float)rng.NextDouble());
+            }
+        }
+        Scatter(prefabs[0], 45, 0.8f, 1.3f);  // taş
+        Scatter(prefabs[1], 18, 0.8f, 1.2f);  // kaya
+        Scatter(prefabs[2], 22, 0.9f, 1.2f);  // ağaç
+
+        // Başlangıçtan hemen ileride birer örnek: hemen denensin.
+        Place(prefabs[0], root, new Vector3(-2f, 0f, 16f));
+        Place(prefabs[1], root, new Vector3(3f, 0f, 24f));
+        Place(prefabs[2], root, new Vector3(-4f, 0f, 32f));
+    }
+
+    static void Place(GameObject prefab, GameObject root, Vector3 xz)
+    {
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        go.transform.SetParent(root.transform, true);
+        go.transform.position = new Vector3(xz.x, go.transform.position.y, xz.z);
+    }
+
+    static GameObject[] CreateObstaclePrefabs()
+    {
+        Shader shader = FindLitShader();
+        var stone = GetOrCreateMaterial(shader, Folder + "/Tas.mat", new Color(0.55f, 0.57f, 0.6f), 0.2f);
+        var rock = GetOrCreateMaterial(shader, Folder + "/Kaya.mat", new Color(0.38f, 0.4f, 0.44f), 0.15f);
+        var bark = GetOrCreateMaterial(shader, Folder + "/Kabuk.mat", new Color(0.4f, 0.27f, 0.17f), 0.1f);
+        var leaf = GetOrCreateMaterial(shader, Folder + "/Yaprak.mat", new Color(0.2f, 0.45f, 0.3f), 0.1f);
+
+        // Taş: küçük, yassı.
+        var tas = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        tas.name = "Tas";
+        tas.transform.position = new Vector3(0f, 0.15f, 0f);
+        tas.transform.localScale = new Vector3(0.9f, 0.6f, 0.8f);
+        tas.GetComponent<Renderer>().sharedMaterial = stone;
+        SetupObstacle(tas, ObstacleType.Tas);
+
+        // Kaya: büyük.
+        var kaya = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        kaya.name = "Kaya";
+        kaya.transform.position = new Vector3(0f, 0.45f, 0f);
+        kaya.transform.localScale = new Vector3(2.6f, 1.8f, 2.3f);
+        kaya.GetComponent<Renderer>().sharedMaterial = rock;
+        SetupObstacle(kaya, ObstacleType.Kaya);
+
+        // Ağaç: gövde (çarpışan) + yaprak (sadece görüntü).
+        var agac = new GameObject("Agac");
+        var trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        trunk.name = "Govde";
+        trunk.transform.SetParent(agac.transform, false);
+        trunk.transform.localPosition = new Vector3(0f, 1.2f, 0f);
+        trunk.transform.localScale = new Vector3(0.6f, 1.2f, 0.6f);
+        trunk.GetComponent<Renderer>().sharedMaterial = bark;
+        var crown = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        crown.name = "Yaprak";
+        Object.DestroyImmediate(crown.GetComponent<Collider>());
+        crown.transform.SetParent(agac.transform, false);
+        crown.transform.localPosition = new Vector3(0f, 3.4f, 0f);
+        crown.transform.localScale = new Vector3(2.6f, 3.2f, 2.6f);
+        crown.GetComponent<Renderer>().sharedMaterial = leaf;
+        SetupObstacle(agac, ObstacleType.Agac);
+
+        var result = new[]
+        {
+            PrefabUtility.SaveAsPrefabAsset(tas, Folder + "/Tas.prefab"),
+            PrefabUtility.SaveAsPrefabAsset(kaya, Folder + "/Kaya.prefab"),
+            PrefabUtility.SaveAsPrefabAsset(agac, Folder + "/Agac.prefab"),
+        };
+        Object.DestroyImmediate(tas);
+        Object.DestroyImmediate(kaya);
+        Object.DestroyImmediate(agac);
+        return result;
+    }
+
+    static void SetupObstacle(GameObject go, ObstacleType type)
+    {
+        go.isStatic = false;
+        go.AddComponent<NetworkObject>();          // online'da kırılma herkese gitsin
+        go.AddComponent<Obstacle>().ApplyPreset(type);
+        go.AddComponent<ObstacleNetSync>();
+    }
+
+    static Material GetOrCreateMaterial(Shader shader, string path, Color color, float smoothness)
+    {
+        var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (existing) return existing;
+        var m = MakeMaterial(shader, color, smoothness);
+        AssetDatabase.CreateAsset(m, path);
+        return m;
     }
 
     // ---------------- Ortak parçalar ----------------
