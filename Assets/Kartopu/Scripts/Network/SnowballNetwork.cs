@@ -52,6 +52,7 @@ public class SnowballNetwork : NetworkBehaviour
         if (IsServer)
         {
             thrower.Thrown += OnServerThrown;
+            ball.Respawned += OnServerRespawned;
             thrower.Ended += OnServerThrowEnded;
             slot.Value = PlayerSlots.GetSlot(OwnerClientId);
             ball.SetSpawnPoint(transform.position, transform.eulerAngles.y);
@@ -77,6 +78,7 @@ public class SnowballNetwork : NetworkBehaviour
         All.Remove(this);
         slot.OnValueChanged -= OnSlotChanged;
         thrower.Thrown -= OnServerThrown;
+        ball.Respawned -= OnServerRespawned;
         thrower.Ended -= OnServerThrowEnded;
     }
 
@@ -115,6 +117,11 @@ public class SnowballNetwork : NetworkBehaviour
     {
         if (!IsServer) return;
         ball.ResetBall();
+        if (netTransform) netTransform.Teleport(transform.position, transform.rotation, transform.localScale);
+    }
+
+    void OnServerRespawned()
+    {
         if (netTransform) netTransform.Teleport(transform.position, transform.rotation, transform.localScale);
     }
 

@@ -45,7 +45,11 @@ public static class PlayerSlots
 
     /// <summary>Başlangıç çizgisinde yan yana dizilim.</summary>
     public static Vector3 SpawnPosition(int slot) =>
-        new Vector3((slot - (Max - 1) * 0.5f) * Spacing, 0.55f, 0f);
+        SpawnArea.Instance ? SpawnArea.Instance.SlotPosition(slot, Max)
+                           : new Vector3((slot - (Max - 1) * 0.5f) * Spacing, 0.55f, 0f);
+
+    public static Quaternion SpawnRotation =>
+        SpawnArea.Instance ? SpawnArea.Instance.SlotRotation : Quaternion.identity;
 
     public static readonly Color[] Colors =
     {

@@ -160,7 +160,7 @@ public class NetworkLauncher : MonoBehaviour
         response.Approved = true;
         response.CreatePlayerObject = true;
         response.Position = PlayerSlots.SpawnPosition(s);
-        response.Rotation = Quaternion.identity;
+        response.Rotation = PlayerSlots.SpawnRotation;
     }
 
     void OnClientDisconnect(ulong clientId)

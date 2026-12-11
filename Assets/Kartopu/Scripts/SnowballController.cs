@@ -53,14 +53,17 @@ public class SnowballController : MonoBehaviour
     [Tooltip("Azami hızın üstündeyken (ör. büyüyünce) ne kadar hızlı düşsün.")]
     public float overspeedDeceleration = 6f;
     [Tooltip("Dönüş hızı (derece/sn).")]
-    public float turnSpeed = 110f;
+    public float turnSpeed = 170f;
     [Tooltip("Yana kaymayı ne kadar hızlı siler. Düşük = daha kaygan.")]
-    public float lateralGrip = 5f;
+    public float lateralGrip = 9f;
     [Tooltip("Girdinin yumuşatılması (jiroskopta da işe yarayacak).")]
-    public float inputResponse = 6f;
+    public float inputResponse = 14f;
     [Tooltip("Ek yerçekimi; top havada süzülmesin.")]
     public float extraGravity = 15f;
     public LayerMask groundMask = ~0;
+    [Tooltip("Bu yüksekliğin altına düşerse başlangıca döner ve küçülür (GDD: uçurum %20).")]
+    public float fallResetY = -40f;
+    [Range(0f, 1f)] public float fallShrink = 0.2f;
 
     [Header("Boyuta göre çarpanlar (yatay eksen = çap)")]
     public AnimationCurve maxSpeedBySize = new AnimationCurve(
@@ -69,7 +72,7 @@ public class SnowballController : MonoBehaviour
     public AnimationCurve accelBySize = new AnimationCurve(
         new Keyframe(0.4f, 1.1f), new Keyframe(1f, 1f), new Keyframe(1.6f, 0.85f), new Keyframe(3f, 0.6f));
     public AnimationCurve steerBySize = new AnimationCurve(
-        new Keyframe(0.4f, 0.8f), new Keyframe(0.8f, 1f), new Keyframe(1.6f, 0.9f), new Keyframe(3f, 0.6f));
+        new Keyframe(0.4f, 0.8f), new Keyframe(0.8f, 1f), new Keyframe(1.6f, 0.92f), new Keyframe(3f, 0.7f));
 
     [Header("Küçük kademe debuff")]
     [Tooltip("Küçükken direksiyona eklenen rastgele sapma (derece/sn).")]
@@ -87,6 +90,8 @@ public class SnowballController : MonoBehaviour
     public float Speed { get; private set; }
     public float Heading => heading;
     public Vector3 Forward => Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
+    /// <summary>Zemine paralel ileri yön (yokuşta aşağı eğik).</summary>
+    public Vector3 GroundForward => IsGrounded ? Vector3.ProjectOnPlane(Forward, groundNormal).normalized : Forward;
     public float DistanceRolled { get; private set; }
     public bool CanThrow => Tier != SnowballTier.Kucuk;
     /// <summary>true ise fizik bu makinede çalışmaz; durum ağdan gelir (online istemci).</summary>
@@ -97,6 +102,9 @@ public class SnowballController : MonoBehaviour
 
     /// <summary>Yavaşlama etkisi (engel/isabet) sürüyor mu?</summary>
     public bool IsSlowed => slowTimer > 0f;
+
+    /// <summary>Düşüp başlangıca dönünce (online katman ışınlamayı senkronlamak için dinler).</summary>
+    public event Action Respawned;
 
     /// <summary>(eski, yeni) kademe.</summary>
     public event Action<SnowballTier, SnowballTier> TierChanged;
@@ -171,6 +179,12 @@ public class SnowballController : MonoBehaviour
         float k = 1f - Mathf.Exp(-inputResponse * dt);
         steer = Mathf.Lerp(steer, steerInput, k);
         throttle = Mathf.Lerp(throttle, throttleInput, k);
+
+        if (rb.position.y < fallResetY)
+        {
+            RespawnAfterFall();
+            return;
+        }
 
         IsGrounded = CheckGround(out groundNormal);
 
@@ -282,6 +296,17 @@ public class SnowballController : MonoBehaviour
         if (IsRemote) return;
         var obstacle = collision.collider.GetComponentInParent<Obstacle>();
         if (obstacle) obstacle.HandleHit(this);
+    }
+
+    /// <summary>Düşünce: başlangıca dön, boyutun bir kısmını kaybet.</summary>
+    public void RespawnAfterFall()
+    {
+        Velocity = Vector3.zero;
+        rb.position = spawnPosition;
+        transform.position = spawnPosition;
+        heading = spawnHeading;
+        Shrink(fallShrink);
+        Respawned?.Invoke();
     }
 
     public void ResetBall()

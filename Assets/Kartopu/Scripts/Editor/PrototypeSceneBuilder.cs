@@ -13,7 +13,7 @@ using UnityEngine;
 ///  Kartopu > Online Sahneyi Kur (4 Oyuncu) → NetworkManager + oyuncu prefab'ı + yarış yöneticisi
 /// Tekrar çalıştırmak güvenlidir; sahneler ve malzemeler yeniden oluşturulur.
 /// </summary>
-public static class PrototypeSceneBuilder
+public static partial class PrototypeSceneBuilder
 {
     const string Folder = "Assets/Kartopu/Prototip";
     const string OfflineScene = Folder + "/DuzZemin.unity";
@@ -71,6 +71,22 @@ public static class PrototypeSceneBuilder
         line.transform.localScale = new Vector3(14f, 0.02f, 0.4f);
         line.GetComponent<Renderer>().sharedMaterial = mats.line;
 
+        var nmGo = CreateNetworking(mats);
+        var cam = Camera.main;
+        cam.transform.position = new Vector3(0f, 6f, -12f);
+        cam.transform.LookAt(Vector3.zero);
+
+        EditorSceneManager.SaveScene(scene, OnlineScene);
+        AddSceneToBuildFirst(OnlineScene);
+        PlayerSettings.runInBackground = true; // birden fazla pencereyle test için
+        AssetDatabase.SaveAssets();
+        Selection.activeGameObject = nmGo;
+        Debug.Log("Kartopu: online sahne kuruldu → " + OnlineScene + " (Build Settings'e de eklendi).");
+    }
+
+    /// <summary>Oyuncu prefab'ı + NetworkManager + RaceManager + kamera.</summary>
+    static GameObject CreateNetworking(Mats mats)
+    {
         // ---------- Oyuncu prefab'ı ----------
         var ball = CreateBall(mats, "KartopuOyuncu");
         ball.AddComponent<NetworkObject>();
@@ -100,16 +116,9 @@ public static class PrototypeSceneBuilder
         raceGo.AddComponent<RaceManager>();
 
         // ---------- Kamera (hedefi oyuncu doğunca kendisi bulur) ----------
-        var cam = SetupCamera();
-        cam.transform.position = new Vector3(0f, 6f, -12f);
-        cam.transform.LookAt(Vector3.zero);
+        SetupCamera();
 
-        EditorSceneManager.SaveScene(scene, OnlineScene);
-        AddSceneToBuildFirst(OnlineScene);
-        PlayerSettings.runInBackground = true; // birden fazla pencereyle test için
-        AssetDatabase.SaveAssets();
-        Selection.activeGameObject = nmGo;
-        Debug.Log("Kartopu: online sahne kuruldu → " + OnlineScene + " (Build Settings'e de eklendi).");
+        return nmGo;
     }
 
     // ---------------- Engeller ----------------

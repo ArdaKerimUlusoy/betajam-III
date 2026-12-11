@@ -41,10 +41,15 @@ public class SnowballThrower : MonoBehaviour
     /// <summary>Yetkili tarafta atış bitince: (id, konum, isabet etti mi).</summary>
     public event Action<int, Vector3, bool> Ended;
 
+    [Header("Zemin takibi")]
+    [Tooltip("Kar zeminden bu yükseklikte uçar (yokuşta da yere paralel gider).")]
+    public float minHoverHeight = 0.5f;
+
     class Projectile
     {
         public int id;
-        public Vector3 position, velocity;
+        public Vector3 position, velocity; // velocity yataydır; yükseklik zeminden hesaplanır
+        public float hover, fallSpeed;
         public SnowballController target;
         public float age;
         public bool authoritative;
@@ -69,9 +74,10 @@ public class SnowballThrower : MonoBehaviour
         nextThrowTime = Time.time + cooldown;
         ball.Shrink(shrinkPerThrow);
 
-        Vector3 fwd = ball.Forward;
-        Vector3 start = transform.position + fwd * (ball.Radius + 0.5f) + Vector3.up * (ball.Radius * 0.5f);
-        float forwardSpeed = Mathf.Max(0f, Vector3.Dot(GetVelocity(), fwd));
+        Vector3 fwd = ball.Forward; // yatay
+        Vector3 start = transform.position + ball.GroundForward * (ball.Radius + 0.5f);
+        Vector3 planarVel = GetVelocity(); planarVel.y = 0f;
+        float forwardSpeed = Mathf.Max(0f, Vector3.Dot(planarVel, fwd));
         Vector3 velocity = fwd * (speed + forwardSpeed);
         var target = FindTarget(fwd);
 
@@ -114,7 +120,10 @@ public class SnowballThrower : MonoBehaviour
 
     Projectile Spawn(int id, Vector3 position, Vector3 velocity, SnowballController target, bool authoritative)
     {
-        var p = new Projectile { id = id, position = position, velocity = velocity, target = target, authoritative = authoritative };
+        velocity.y = 0f;
+        float hover = Mathf.Max(minHoverHeight, GroundY(position, out float gy) ? position.y - gy : ball.Radius);
+        var p = new Projectile { id = id, position = position, velocity = velocity, target = target,
+                                 authoritative = authoritative, hover = hover };
         p.visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         p.visual.name = "AtilanKar";
         Destroy(p.visual.GetComponent<Collider>());
@@ -143,6 +152,7 @@ public class SnowballThrower : MonoBehaviour
             if (p.target && p.target.isActiveAndEnabled)
             {
                 Vector3 to = p.target.transform.position - p.position;
+                to.y = 0f; // sadece yatayda kıvrıl; yüksekliği zemin belirler
                 if (to.sqrMagnitude > 0.01f)
                 {
                     float spd = p.velocity.magnitude;
@@ -152,7 +162,19 @@ public class SnowballThrower : MonoBehaviour
                 }
             }
 
-            Vector3 step = p.velocity * dt;
+            // Bir sonraki konum: yatayda ilerle, yüksekliği zeminden al (yoksa düş).
+            Vector3 next = p.position + p.velocity * dt;
+            if (GroundY(next, out float groundY) && next.y - groundY < p.hover + 3f)
+            {
+                next.y = groundY + p.hover;
+                p.fallSpeed = 0f;
+            }
+            else
+            {
+                p.fallSpeed += 20f * dt;
+                next.y -= p.fallSpeed * dt;
+            }
+            Vector3 step = next - p.position;
             if (p.authoritative && CheckHit(p, step, out Vector3 hitPos, out SnowballController victim))
             {
                 if (victim)
@@ -206,6 +228,23 @@ public class SnowballThrower : MonoBehaviour
             return true;
         }
         return false;
+    }
+
+    readonly RaycastHit[] groundHits = new RaycastHit[6];
+
+    /// <summary>Noktanın altındaki zemin yüksekliği (toplar yok sayılır).</summary>
+    bool GroundY(Vector3 point, out float y)
+    {
+        y = 0f;
+        int n = Physics.RaycastNonAlloc(point + Vector3.up * 3f, Vector3.down, groundHits, 12f, ~0, QueryTriggerInteraction.Ignore);
+        float best = float.MaxValue;
+        bool found = false;
+        for (int k = 0; k < n; k++)
+        {
+            if (groundHits[k].collider.GetComponentInParent<SnowballController>()) continue;
+            if (groundHits[k].distance < best) { best = groundHits[k].distance; y = groundHits[k].point.y; found = true; }
+        }
+        return found;
     }
 
     static float DistanceToSegment(Vector3 point, Vector3 a, Vector3 b)
