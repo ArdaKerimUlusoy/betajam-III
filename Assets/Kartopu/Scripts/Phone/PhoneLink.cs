@@ -121,6 +121,8 @@ public class PhoneLink : MonoBehaviour
         if (string.IsNullOrEmpty(url) || url == serverUrl) return;
         serverUrl = url;
         editUrl = url;
+        serverLine = "";
+        logPath = null; // artık yerel sunucunun günlüğü önemli değil
         Reconnect();
     }
 
@@ -377,8 +379,12 @@ public class PhoneLink : MonoBehaviour
         }
         else
         {
-            GUILayout.Label(serverLine.Length > 0 ? serverLine
-                : status.Length > 0 ? status : "Kumanda sunucusu bekleniyor...", textStyle);
+            string info = serverLine.Length > 0 ? serverLine
+                : status.Length > 0 ? status : "Kumanda sunucusu bekleniyor...";
+            if (serverLine.Contains("Node.js kurulu degil"))
+                info = "Bu bilgisayarda Node.js yok, sorun değil: bir odaya katılınca QR kod host'tan gelecek. " +
+                       "(Oda kuracak kişinin Node.js kurması gerekir.)";
+            GUILayout.Label(info, textStyle);
             GUILayout.BeginHorizontal();
             editUrl = GUILayout.TextField(editUrl, GUILayout.Width(260));
             if (GUILayout.Button("Bağlan"))

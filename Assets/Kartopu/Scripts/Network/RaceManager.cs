@@ -58,9 +58,9 @@ public class RaceManager : NetworkBehaviour
             if (url.Length > 0 && url.Length < 120 && phoneRelay.Value.ToString() != url)
                 phoneRelay.Value = new FixedString128Bytes(url);
         }
-        else if (!phone.PhoneConnected && phone.QrTexture == null && Time.realtimeSinceStartup > 20f)
+        else if (!phone.PhoneConnected)
         {
-            // Kendi bilgisayarımda sunucu/tünel çalışmıyorsa (ör. Node yok) host'unkini kullan.
+            // İstemciler her zaman host'un kumanda sunucusunu kullanır: kimsenin Node kurmasına gerek yok.
             string url = phoneRelay.Value.ToString();
             if (url.StartsWith("http"))
                 phone.UseServer(url.Replace("https://", "wss://").Replace("http://", "ws://").TrimEnd('/') + "/ws");
