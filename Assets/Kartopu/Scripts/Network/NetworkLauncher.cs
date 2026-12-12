@@ -55,9 +55,15 @@ public class NetworkLauncher : MonoBehaviour
     {
         nm = GetComponent<NetworkManager>();
         transport = GetComponent<UnityTransport>();
-        // Saniyede 60 ağ güncellemesi (varsayılan 30): istemciler topları daha az gecikmeyle görür.
+        // Ağ güncelleme hızı = fizik hızı (FixedUpdate, varsayılan 50/sn). 60 iken fizik 50'de kaldığı için
+        // her 5-6 güncellemeden biri boş gidiyor, diğer oyuncuların topları kesik kesik (titreyerek) görünüyordu.
         // Herkes aynı kodu çalıştırdığı için ayar her makinede aynı olur.
-        if (nm && nm.NetworkConfig != null) nm.NetworkConfig.TickRate = 60;
+        if (nm && nm.NetworkConfig != null)
+            nm.NetworkConfig.TickRate = (uint)Mathf.Clamp(Mathf.RoundToInt(1f / Time.fixedDeltaTime), 30, 60);
+        // Asıl lag sebebi: Player.log'da "Receive queue is full, some packets could be dropped (128)".
+        // Bir karede 128'den fazla paket gelince fazlası ATILIYORDU; kaybolan güvenilir paketler yeniden
+        // gönderilene kadar istemcide her şey donuyor, sonra toplar ışınlanıyordu. Kuyruğu büyütüyoruz.
+        if (transport) transport.MaxPacketQueueSize = 4096;
         portText = port.ToString();
         localIps = FindLocalIPv4();
     }

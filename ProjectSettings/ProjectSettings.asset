@@ -144,8 +144,7 @@ PlayerSettings:
   visionOSBundleVersion: 1.0
   tvOSBundleVersion: 1.0
   bundleVersion: 0.1.0
-  preloadedAssets:
-  - {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+  preloadedAssets: []
   metroInputSource: 0
   wsaTransparentSwapchain: 0
   m_HolographicPauseOnTrackingLoss: 1
@@ -928,11 +927,11 @@ PlayerSettings:
   captureStartupLogs: {}
   activeInputHandler: 1
   windowsGamepadBackendHint: 0
-  cloudProjectId: a69adb21-28a4-460a-961f-61b0c3b00864
+  cloudProjectId: 77e6561d-f1d1-44f5-9996-1aa52a82daa3
   framebufferDepthMemorylessMode: 0
   qualitySettingsNames: []
-  projectName: betajam-III
-  organizationId: lynchqx
+  projectName: betajam-III (1)
+  organizationId: rdkrm
   cloudEnabled: 0
   legacyClampBlendShapeWeights: 0
   hmiLoadingImage: {fileID: 0}

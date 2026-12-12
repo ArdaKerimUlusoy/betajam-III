@@ -198,10 +198,10 @@ public class SnowballController : MonoBehaviour
     {
 #if UNITY_6000_0_OR_NEWER
         get => rb.linearVelocity;
-        set => rb.linearVelocity = value;
+        set { if (!rb.isKinematic) rb.linearVelocity = value; }
 #else
         get => rb.velocity;
-        set => rb.velocity = value;
+        set { if (!rb.isKinematic) rb.velocity = value; }
 #endif
     }
 
@@ -574,7 +574,7 @@ public class SnowballController : MonoBehaviour
         // İstemcide topu NetworkTransform taşır. Rigidbody kinematik olmazsa yerel fizik (yerçekimi, çarpışma)
         // her karede ağdan gelen konumla kavga eder: top titrer, takılır, "donuyor" gibi görünür.
         Velocity = Vector3.zero;
-        rb.angularVelocity = Vector3.zero;
+        if (!rb.isKinematic) rb.angularVelocity = Vector3.zero;
         rb.isKinematic = true;
         rb.interpolation = RigidbodyInterpolation.None;
     }
