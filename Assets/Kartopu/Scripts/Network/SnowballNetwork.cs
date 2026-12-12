@@ -39,6 +39,7 @@ public class SnowballNetwork : NetworkBehaviour
     public float positionCorrection = 3f;
 
     PredictedNetworkTransform predictedTransform;
+    float bigErrorTime;
     bool predicting;
     readonly NetworkVariable<int> slot = new NetworkVariable<int>(-1);
     readonly NetworkVariable<int> villagePoints = new NetworkVariable<int>(0);
@@ -150,6 +151,11 @@ public class SnowballNetwork : NetworkBehaviour
             // (güvenilir kanalda tek kayıp paket bütün akışı durdurup "donma" yapar). Her tick yeni konum
             // geldiği için kayıp paket önemsiz.
             netTransform.UseUnreliableDeltas = true;
+        // NetworkRigidbody ağa bağlanınca sunucu olmayan her makinede topu "kinematic" yapıyor (donduruyor).
+        // Kendi topumuzu yerelde sürebilmek için bunu kapatıyoruz; kinematic ayarını SnowballController yönetir
+        // (sunucu: fizik açık, diğer oyuncuların topları: SetRemote ile kinematic, kendi topun: tahmin, fizik açık).
+        var netRb = GetComponent<NetworkRigidbody>();
+        if (netRb) netRb.AutoUpdateKinematicState = false;
         }
         rb = GetComponent<Rigidbody>();
         thrower = GetComponent<SnowballThrower>();
@@ -283,6 +289,7 @@ public class SnowballNetwork : NetworkBehaviour
     /// <summary>Kendi topumu yerelde sür (sunucuyla aynı kurallar), sonra sunucuyla farkı kapat.</summary>
     void PredictStep()
     {
+        if (rb.isKinematic) ball.SetPredicted(true);   // bir şey topu dondurduysa fiziği geri aç
         ball.ApplyServerSize(size.Value);
 
         var race = RaceManager.Instance;
@@ -306,14 +313,21 @@ public class SnowballNetwork : NetworkBehaviour
         Vector3 target = srvPos.Value + srvVel.Value * rtt;
         Vector3 err = target - rb.position;
 
-        if (err.sqrMagnitude > snapDistance * snapDistance)
+        float dt = Time.fixedDeltaTime;
+        float e = err.magnitude;
+        // Büyük fark kısa süre sürerse (anlık paket gecikmesi) ışınlama yok, sadece daha sert düzelt.
+        // Gerçekten kopmuşsa (düşüş, checkpoint, yarış başı: çok büyük fark ya da 0.4 sn'den uzun) ışınla.
+        bigErrorTime = e > snapDistance ? bigErrorTime + dt : 0f;
+        if (e > snapDistance * 3f || bigErrorTime > 0.4f)
         {
-            ball.SnapPredicted(target, srvVel.Value, heading.Value);   // ışınlanma, düşüş, yarış başı
+            ball.SnapPredicted(target, srvVel.Value, heading.Value);
+            bigErrorTime = 0f;
             return;
         }
 
-        float dt = Time.fixedDeltaTime;
-        Vector3 posFix = err.sqrMagnitude > 0.15f * 0.15f ? err * (1f - Mathf.Exp(-positionCorrection * dt)) : Vector3.zero;
+        // Fark büyüdükçe düzeltme hızlanır (küçük farkta görünmez, büyük farkta hızlı toparlar).
+        float k = positionCorrection * (1f + e);
+        Vector3 posFix = e > 0.15f ? err * (1f - Mathf.Exp(-k * dt)) : Vector3.zero;
         // Hız: sadece belirgin fark varsa (engel/isabet sunucuda yavaşlattıysa) yaklaştır
         float velBlend = (srvVel.Value - ball.CurrentVelocity).sqrMagnitude > 2.5f * 2.5f ? 1f - Mathf.Exp(-6f * dt) : 0f;
         // Yön: sadece çok ayrıldıysa (sunucu savurdu/otomatik pilot)
