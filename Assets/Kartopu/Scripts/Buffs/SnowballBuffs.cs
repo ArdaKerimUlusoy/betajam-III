@@ -98,7 +98,7 @@ public class SnowballBuffs : MonoBehaviour
         thrower = GetComponent<SnowballThrower>();
     }
 
-    bool Authoritative => !ball.IsRemote;
+    bool Authoritative => ball.LogicAuthority; // online: sunucu (sahip topu kendisi sürse de buff kararı sunucuda)
 
     // ---------------- Yetkili taraf ----------------
 

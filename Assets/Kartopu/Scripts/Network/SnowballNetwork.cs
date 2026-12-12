@@ -187,6 +187,7 @@ public class SnowballNetwork : NetworkBehaviour
     public override void OnNetworkSpawn()
     {
         All.Add(this);
+        ball.LogicAuthority = IsServer; // buff, yutma, puan kararları sunucuda
 
         if (IsServer)
         {
@@ -199,6 +200,7 @@ public class SnowballNetwork : NetworkBehaviour
             slot.Value = PlayerSlots.GetSlot(OwnerClientId);
             srvPos.Value = transform.position;
             ball.SetSpawnPoint(transform.position, transform.eulerAngles.y);
+            if (!IsOwner && ownerAuthority && netTransform is PredictedNetworkTransform) MakeFollower();
         }
         else
         {
@@ -247,6 +249,18 @@ public class SnowballNetwork : NetworkBehaviour
         {
             // Sunucuda top her zaman fizikle hareket eder (yutulmuş/erimiş değilse).
             if (rb.isKinematic && !ball.Held && !ball.Consumed) rb.isKinematic = false;
+            if (ball.ServerFollower) FollowOwner();
+            else ServerSimulate();
+            WriteServerState();
+        }
+        else
+        {
+            ClientStep();
+        }
+    }
+
+    void ServerSimulate()
+    {
             var race = RaceManager.Instance;
             bool canMove = race == null || race.InputAllowed;
             // Host bu oyuncunun telefonunu doğrudan alıyorsa onu kullan (istemci turunu beklemez).
@@ -263,7 +277,10 @@ public class SnowballNetwork : NetworkBehaviour
             }
             else if (ball.Autopilot) ball.SetAutopilot(false, 0f);
             ball.SetInput(i.x, i.y);
+    }
 
+    void WriteServerState()
+    {
             size.Value = ball.CurrentSize;
             if (consumed.Value != ball.Consumed) consumed.Value = ball.Consumed;
             heading.Value = ball.Heading;
@@ -278,17 +295,18 @@ public class SnowballNetwork : NetworkBehaviour
             if (captorSlot.Value != cs) captorSlot.Value = cs;
             byte st = (byte)Mathf.RoundToInt(swallow.Struggle01 * 255f);
             if (struggle.Value != st) struggle.Value = st;
-        }
-        else
-        {
+    }
+
+    void ClientStep()
+    {
             swallow.ApplyRemote(captorSlot.Value, struggle.Value / 255f);
             // Yutulmuşken ya da köyde eridiyse tahmini bırak: konumu tamamen sunucu belirlesin.
             if (IsOwner) SetPredicting(captorSlot.Value < 0 && !consumed.Value);
             if (predicting) PredictStep();
             else ball.ApplyRemoteState(size.Value, heading.Value, speed.Value);
-            if (ball.Consumed != consumed.Value) ball.SetConsumed(consumed.Value);
+            // Topu ben sürüyorsam erimeyi ben belirlerim (sunucu benden öğrenir)
+            if (!predicting && ball.Consumed != consumed.Value) ball.SetConsumed(consumed.Value);
             buffs.SetRemoteState((BuffType)heldBuff.Value, (BuffEffect)buffEffects.Value);
-        }
     }
 
     // ---------------- İstemci tahmini ----------------
@@ -305,15 +323,20 @@ public class SnowballNetwork : NetworkBehaviour
         if (on == predicting) return;
         predicting = on;
         predictedTransform.SuspendApply = on;   // ağdan gelen konumu bu makinede uygulama
+        if (on) ball.SetRemote(false);          // kendi topum: engel, slalom, büyüme... hepsi burada, anında
         ball.SetPredicted(on);
-        if (on) ball.SnapPredicted(srvPos.Value, srvVel.Value, heading.Value);
+        if (!on) ball.SetRemote(true);          // yutuldum / eridim: konumu sunucu verir
+        if (on)
+        {
+            ball.SnapPredicted(srvPos.Value, srvVel.Value, heading.Value);
+            if (pendingKick != Vector3.zero) { ball.Kick(pendingKick); pendingKick = Vector3.zero; }
+        }
     }
 
-    /// <summary>Kendi topumu yerelde sür (sunucuyla aynı kurallar), sonra sunucuyla farkı kapat.</summary>
+    /// <summary>Kendi topumu yerelde sür ve durumunu sunucuya bildir (sunucu beni takip eder, geri çekmez).</summary>
     void PredictStep()
     {
-        if (rb.isKinematic) ball.SetPredicted(true);   // bir şey topu dondurduysa fiziği geri aç
-        ball.ApplyServerSize(size.Value);
+        if (rb.isKinematic && !ball.Consumed && !ball.Held) ball.SetPredicted(true);   // bir şey topu dondurduysa fiziği geri aç
 
         var race = RaceManager.Instance;
         bool canMove = race == null || race.InputAllowed;
@@ -328,51 +351,99 @@ public class SnowballNetwork : NetworkBehaviour
         else if (ball.Autopilot) ball.SetAutopilot(false, 0f);
         ball.SetInput(i.x, i.y);
 
-        // Bu adımın kaydı: girdi numarası + adım öncesi konum (sunucu da konumu adım öncesi yazar).
-        localSeq++;
-        inputSeq.Value = localSeq;
-        int slotNow = localSeq % HistorySize;
-        histPos[slotNow] = rb.position;
-        histVel[slotNow] = ball.CurrentVelocity;
-        histHeading[slotNow] = ball.Heading;
+        OwnerStateRpc(rb.position, ball.CurrentVelocity, ball.Heading, ball.TargetSize, ball.Consumed, ownerEpoch);
+    }
 
-        float dt = Time.fixedDeltaTime;
-        int sSeq = srvSeq.Value;
-        int age = localSeq - sSeq;
-        bool haveHistory = sSeq > 0 && age >= 0 && age < HistorySize - 1;
+    // ---------------- Sahip yetkisi: sahip → sunucu ----------------
 
-        // Sunucunun konumu hangi andaysa, benim o andaki konumumla kıyasla.
-        Vector3 err;
-        if (haveHistory) err = srvPos.Value - histPos[sSeq % HistorySize];
-        else err = (srvPos.Value + srvVel.Value * (age > 0 ? Mathf.Min(age, 30) * dt : 0f)) - rb.position;
-        float e = err.magnitude;
+    [Tooltip("Açık: her oyuncu kendi topunu kendi bilgisayarında sürer (gecikmesiz). Kapalı: eski usul, her şey sunucuda.")]
+    public bool ownerAuthority = true;
+    [Tooltip("Sunucudaki kopya sahibin konumundan bu kadar (m) koparsa doğrudan ışınlanır.")]
+    public float followSnap = 6f;
+    [Tooltip("Sunucudaki kopyanın sahibin konumuna yetişme sertliği.")]
+    public float followGain = 10f;
 
-        // Gerçekten kopmuşsa (düşüş, checkpoint, yarış başı, yutulma sonrası): ışınla.
-        bigErrorTime = e > snapDistance ? bigErrorTime + dt : 0f;
-        if (e > snapDistance * 3f || bigErrorTime > 0.3f)
+    Vector3 ownPos, ownVel;
+    float ownHeading, ownSize, ownTime = -1f;
+    bool ownConsumed;
+    Vector3 pendingKick;
+    byte ownerEpoch;    // sahibinde: son sıfırlamanın numarası
+    byte serverEpoch;   // sunucuda: sıfırlamadan önce yola çıkmış eski durumları atmak için
+
+    void MakeFollower()
+    {
+        ball.ServerFollower = true;
+        ball.SetRemote(true);
+        rb.isKinematic = false;            // engellere/tetikleyicilere sunucuda da değsin (kırma, buff kutusu, bitiş)
+        rb.interpolation = RigidbodyInterpolation.None;
+        ball.ForwardEffect = (k, v, a) => OwnerEffectRpc(k, v, a);
+        ownSize = ball.TargetSize;
+        ownHeading = ball.Heading;
+    }
+
+    /// <summary>Sahip her fizik adımında kendi topunun durumunu yollar (kaybolan paket önemsiz: sonraki gelir).</summary>
+    [Rpc(SendTo.Server, Delivery = RpcDelivery.Unreliable)]
+    void OwnerStateRpc(Vector3 pos, Vector3 vel, float yaw, float targetSize, bool isConsumed, byte epoch)
+    {
+        if (!ball.ServerFollower || epoch != serverEpoch) return;
+        ownPos = pos; ownVel = vel; ownHeading = yaw; ownSize = targetSize; ownConsumed = isConsumed;
+        ownTime = Time.time;
+    }
+
+    /// <summary>Sunucudaki kopya: sahibin bildirdiği konuma yetiş (çarpışma ve tetikleyiciler sunucuda da olsun).</summary>
+    void FollowOwner()
+    {
+        if (ball.Consumed != ownConsumed && ownTime > 0f) ball.SetConsumed(ownConsumed);
+        if (ball.Consumed) { if (!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.isKinematic = true; } return; }
+        if (ball.Held) { ownTime = -1f; return; }   // yutulmuşken konumu yutan belirler; çıkınca sahibin yeni durumunu bekle
+        if (ownTime < 0f) return;
+
+        ball.ApplyServerSize(ownSize);
+        ball.ApplyRemoteState(ownSize, ownHeading, new Vector2(ownVel.x, ownVel.z).magnitude);
+        Vector3 target = ownPos + ownVel * Mathf.Min(Time.time - ownTime, 0.1f);
+        Vector3 err = target - rb.position;
+        if (err.sqrMagnitude > followSnap * followSnap)
         {
-            Vector3 p = srvPos.Value + srvVel.Value * Mathf.Clamp(age, 0, 30) * dt;
-            ShiftHistory(p - rb.position);
-            ball.SnapPredicted(p, srvVel.Value, heading.Value);
-            bigErrorTime = 0f;
+            rb.position = target;
+            transform.position = target;
+            rb.linearVelocity = ownVel;
+            if (netTransform) netTransform.Teleport(target, transform.rotation, transform.localScale);
             return;
         }
+        rb.linearVelocity = ownVel + Vector3.ClampMagnitude(err * followGain, 25f);
+    }
 
-        // Küçük farklar (adım hizası, yuvarlama) yok sayılır; anlamlı fark yavaşça kapatılır.
-        Vector3 posFix = Vector3.zero;
-        if (e > 0.6f)
+    // ---------------- Sahip yetkisi: sunucu → sahip ----------------
+
+    /// <summary>Sunucuda verilen etki (buff, kar isabeti, yutma çıkışı...) topu süren sahibine uygulanır.</summary>
+    [Rpc(SendTo.Owner)]
+    void OwnerEffectRpc(byte kind, Vector3 v, float a)
+    {
+        switch (kind)
         {
-            posFix = err * (1f - Mathf.Exp(-positionCorrection * dt));
-            ShiftHistory(posFix);
+            case SnowballController.FxKick:
+                if (ball.IsRemote) pendingKick += v;   // yutulmadan çıkış itişi: topu yeniden sürmeye başlayınca uygula
+                else ball.Kick(v);
+                break;
+            case SnowballController.FxSlow: ball.ApplySlow(v.x, v.y); break;
+            case SnowballController.FxSize: ball.SetSize(ball.TargetSize + a); break;
+            case SnowballController.FxNudge: ball.Nudge(a); break;
+            case SnowballController.FxDeflect: ball.Deflect(v, a); break;
         }
-        Vector3 velErr = haveHistory ? srvVel.Value - histVel[sSeq % HistorySize] : Vector3.zero;
-        float velBlend = velErr.sqrMagnitude > 3f * 3f ? 1f - Mathf.Exp(-4f * dt) : 0f;
-        float headErr = haveHistory ? Mathf.DeltaAngle(histHeading[sSeq % HistorySize], heading.Value) : 0f;
-        float headBlend = Mathf.Abs(headErr) > 20f ? 1f - Mathf.Exp(-3f * dt) : 0f;
-        ball.CorrectPredicted(posFix, ball.CurrentVelocity + velErr, velBlend, ball.Heading + headErr, headBlend);
-        // Uygulanan düzeltmeyi geçmişe de yansıt; aynı farkı bir sonraki adımda tekrar düzeltmeyelim.
-        if (velBlend > 0f) { Vector3 dv = velErr * velBlend; for (int k = 0; k < HistorySize; k++) histVel[k] += dv; }
-        if (headBlend > 0f) { float dh = headErr * headBlend; for (int k = 0; k < HistorySize; k++) histHeading[k] += dh; }
+    }
+
+    /// <summary>Sunucu topu başa aldı: sahibi de kendi kopyasını sıfırlasın.</summary>
+    [Rpc(SendTo.Owner)]
+    void OwnerResetRpc(Vector3 pos, float yaw, byte epoch)
+    {
+        ownerEpoch = epoch;
+        if (IsServer) return;
+        ball.SetSpawnPoint(pos, yaw);
+        bool wasPredicting = predicting;
+        if (!wasPredicting) ball.SetRemote(false);
+        ball.ResetBall();
+        if (!wasPredicting) ball.SetRemote(true);
+        ball.SnapPredicted(pos, Vector3.zero, yaw);
     }
 
     // ---------------- Sunucu komutları ----------------
@@ -391,6 +462,13 @@ public class SnowballNetwork : NetworkBehaviour
         swallow.ResetState();
         ball.ResetBall();
         if (netTransform) netTransform.Teleport(transform.position, transform.rotation, transform.localScale);
+        if (ball.ServerFollower)
+        {
+            serverEpoch++;
+            ownTime = -1f;   // sahipten yeni durum gelene kadar başlangıçta bekle
+            ownConsumed = false;
+            OwnerResetRpc(transform.position, ball.Heading, serverEpoch);
+        }
     }
 
     void OnServerRespawned()

@@ -18,6 +18,10 @@ public class ObstacleNetSync : NetworkBehaviour
 
     void OnBrokenChanged(bool previous, bool current) => obstacle.SetBrokenLocal(current);
 
+    /// <summary>Topu kendi bilgisayarında süren oyuncu çarpıp kırdı: sunucuya bildir.</summary>
+    [Rpc(SendTo.Server)]
+    public void RequestBreakRpc() => ServerSetBroken(true);
+
     public void ServerSetBroken(bool value)
     {
         if (!IsServer) return;

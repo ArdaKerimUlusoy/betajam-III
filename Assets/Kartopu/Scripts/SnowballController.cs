@@ -120,6 +120,26 @@ public class SnowballController : MonoBehaviour
     /// <summary>true ise fizik bu makinede çalışmaz; durum ağdan gelir (online istemci).</summary>
     public bool IsRemote { get; private set; }
 
+    // ---- Sahip yetkisi (online) ----
+    // Her oyuncu kendi topunu KENDİ bilgisayarında sürer (IsRemote=false): tuşa basınca anında tepki, sunucudan
+    // geri çekme yok. Sunucudaki kopya sahibin bildirdiği konumu takip eder (ServerFollower, IsRemote=true).
+    // Oyun kararları (buff, yutma, puan) sunucuda kalır: LogicAuthority.
+    /// <summary>Oyun kararları (buff verme, yutma, köy puanı) bu kopyada mı veriliyor? (online: sunucu)</summary>
+    [NonSerialized] public bool LogicAuthority = true;
+    /// <summary>Sunucuda, başka oyuncunun topunu takip eden kopya mı?</summary>
+    [NonSerialized] public bool ServerFollower;
+    /// <summary>Takipçi kopyada çağrılan etki (itiş, yavaşlama, boy) topun sahibine iletilir: tür, vektör, sayı.</summary>
+    public Action<byte, Vector3, float> ForwardEffect;
+    public const byte FxKick = 1, FxSlow = 2, FxSize = 3, FxNudge = 4, FxDeflect = 5;
+
+    /// <summary>Uzak kopyada etki: takipçiyse sahibine ilet. true = burada uygulanmamalı.</summary>
+    bool ForwardIfRemote(byte kind, Vector3 v, float a)
+    {
+        if (!IsRemote) return false;
+        if (ServerFollower) ForwardEffect?.Invoke(kind, v, a);
+        return true;
+    }
+
     /// <summary>Sahnedeki tüm toplar (kar atma hedefi bulmak için).</summary>
     public static readonly List<SnowballController> All = new List<SnowballController>();
 
@@ -149,7 +169,7 @@ public class SnowballController : MonoBehaviour
         if (Held == on) return;
         Held = on;
         col.enabled = !on;
-        if (IsRemote) return;
+        if (IsRemote && !ServerFollower) return;
         if (on)
         {
             Velocity = Vector3.zero;
@@ -162,7 +182,7 @@ public class SnowballController : MonoBehaviour
     /// <summary>Yutulmuşken konumu yutan top belirler.</summary>
     public void MoveHeld(Vector3 position)
     {
-        if (IsRemote || !Held) return;
+        if ((IsRemote && !ServerFollower) || !Held) return;
         rb.position = position;
         transform.position = position;
     }
@@ -376,6 +396,8 @@ public class SnowballController : MonoBehaviour
 
     public void SetSize(float size)
     {
+        // Takipçi kopya: boyu sahip belirler, değişimi ona ilet (yutulmuşken boyu sunucu yönetir)
+        if (IsRemote && ServerFollower && !Held) { ForwardEffect?.Invoke(FxSize, Vector3.zero, size - TargetSize); return; }
         // Alçak tavanlı tünelde dışarıdan büyütme (yığın, buff, yutma) de tavanı geçmesin; küçülme serbest.
         if (size > TargetSize) size = Mathf.Min(size, Mathf.Max(TargetSize, GrowthLimit));
         TargetSize = Mathf.Clamp(size, minSize, maxSize);
@@ -387,7 +409,7 @@ public class SnowballController : MonoBehaviour
     /// </summary>
     public void ApplySlow(float speedKeep, float duration)
     {
-        if (IsRemote) return;
+        if (ForwardIfRemote(FxSlow, new Vector3(speedKeep, duration, 0f), 0f)) return;
         Vector3 v = Velocity;
         Velocity = new Vector3(v.x * speedKeep, v.y, v.z * speedKeep);
         if (slowTimer <= 0f || speedKeep < slowMultiplier) slowMultiplier = speedKeep;
@@ -403,10 +425,11 @@ public class SnowballController : MonoBehaviour
 
     void OnCollisionEnter(Collision collision)
     {
-        if (IsRemote || Held) return;
+        if (Held) return;
         var otherBall = collision.collider.GetComponentInParent<SnowballController>();
-        if (otherBall && otherBall != this) BallTouched?.Invoke(otherBall);
-        if (Held) return; // değdiği top bizi yuttuysa çarpma sayılmasın
+        // Toplar arası temas (yutma kararı) oyun kararını veren kopyada: online'da sunucu
+        if (LogicAuthority && otherBall && otherBall != this) BallTouched?.Invoke(otherBall);
+        if (IsRemote || Held) return; // değdiği top bizi yuttuysa çarpma sayılmasın
         float before = TargetSize;
         var obstacle = collision.collider.GetComponentInParent<Obstacle>();
         if (obstacle) obstacle.HandleHit(this);
@@ -461,7 +484,7 @@ public class SnowballController : MonoBehaviour
     /// <summary>Hızı bir oranla düşür (köyde bir şey yıkınca). Yavaşlama süresi bırakmaz.</summary>
     public void Nudge(float keep)
     {
-        if (IsRemote) return;
+        if (ForwardIfRemote(FxNudge, Vector3.zero, keep)) return;
         Vector3 v = Velocity;
         Velocity = new Vector3(v.x * keep, v.y, v.z * keep);
     }
@@ -469,7 +492,7 @@ public class SnowballController : MonoBehaviour
     /// <summary>Topu verilen yöne çevir ve bu hızla o yöne savur (tünel ağzından sekmek gibi).</summary>
     public void Deflect(Vector3 direction, float speed)
     {
-        if (IsRemote || Held) return;
+        if (Held || ForwardIfRemote(FxDeflect, direction, speed)) return;
         direction.y = 0f;
         if (direction.sqrMagnitude < 0.0001f) return;
         direction.Normalize();
@@ -481,7 +504,7 @@ public class SnowballController : MonoBehaviour
     /// <summary>Anlık itiş (Turbo).</summary>
     public void Kick(Vector3 velocityChange)
     {
-        if (IsRemote) return;
+        if (ForwardIfRemote(FxKick, velocityChange, 0f)) return;
         Velocity += velocityChange;
     }
 

@@ -54,7 +54,7 @@ public class BuffBox : MonoBehaviour
     {
         if (!Available || !IsAuthority) return;
         var ball = other.GetComponentInParent<SnowballController>();
-        if (!ball || ball.IsRemote) return;
+        if (!ball || !ball.LogicAuthority) return;
         var race = RaceManager.Instance;
         if (race && !race.InputAllowed) return;
         var buffs = ball.Buffs;

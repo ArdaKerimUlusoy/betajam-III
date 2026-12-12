@@ -248,11 +248,14 @@ public class VillageField : MonoBehaviour
         Smashed?.Invoke(ball, basePos[i] + Vector3.up * items[i].height, award, combo.count);
 
         // Yetkili taraf: puan + yavaşlama
-        if (!ball.IsRemote)
+        if (ball.LogicAuthority) // puan sunucuda
         {
             var net = ball.GetComponent<SnowballNetwork>();
             if (net) net.ServerAddVillagePoints(award);
             else OfflinePoints += award;
+        }
+        if (!ball.IsRemote) // yavaşlama ve erime topu süren makinede (sahibi)
+        {
             float size = Mathf.Max(0.4f, ball.CurrentSize);
             ball.Nudge(Mathf.Clamp01(1f - slowPerMass * items[i].mass / (size * size)));
             // Yıktıkça erir (büyük yapı daha çok); tamamen erirse top yok olur ve köy koşusu biter.

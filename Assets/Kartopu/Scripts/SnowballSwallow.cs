@@ -68,7 +68,7 @@ public class SnowballSwallow : MonoBehaviour
     {
         Ball.BallTouched -= OnBallTouched;
         Ball.Respawned -= OnRespawned;
-        if (!Ball.IsRemote) { if (Victim) Release(false); if (Captor) { var cs = Captor.GetComponent<SnowballSwallow>(); if (cs) cs.Release(false); } }
+        if (Ball.LogicAuthority) { if (Victim) Release(false); if (Captor) { var cs = Captor.GetComponent<SnowballSwallow>(); if (cs) cs.Release(false); } }
     }
 
     /// <summary>Yeni yarış: kimse kimsenin içinde değil.</summary>
@@ -103,7 +103,7 @@ public class SnowballSwallow : MonoBehaviour
         var race = RaceManager.Instance;
         if (race && (race.State != RaceState.Yaris || !race.InputAllowed)) return false;
         var me = Ball; var him = o.Ball;
-        if (me.IsRemote || me.Held || me.Consumed || me.Autopilot) return false;
+        if (!me.LogicAuthority || me.Held || me.Consumed || me.Autopilot) return false;
         if (him.Held || him.Consumed || him.Autopilot) return false;
         if (Victim || IsCaptive || o.Victim || o.IsCaptive) return false;
         if (Time.time < o.immuneUntil) return false;
@@ -129,7 +129,7 @@ public class SnowballSwallow : MonoBehaviour
     /// <summary>Yutulan oyuncu salladı / tuşa bastı (yetkili tarafta).</summary>
     public void ServerStruggle(int count = 1)
     {
-        if (!IsCaptive || Ball.IsRemote) return;
+        if (!IsCaptive || !Ball.LogicAuthority) return;
         struggles += count;
         lastStruggle = Time.time;
         Struggle01 = Mathf.Clamp01(struggles / (float)Mathf.Max(1, strugglesNeeded));
@@ -137,7 +137,7 @@ public class SnowballSwallow : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (Ball.IsRemote || !Victim) return;
+        if (!Ball.LogicAuthority || !Victim) return;
         var o = Get<SnowballSwallow>(Victim);
         float dt = Time.fixedDeltaTime;
         var race = RaceManager.Instance;
@@ -165,7 +165,7 @@ public class SnowballSwallow : MonoBehaviour
 
     void OnRespawned()
     {
-        if (Ball.IsRemote) return;
+        if (!Ball.LogicAuthority) return;
         if (Victim) Release(false); // yutan uçurumdan düştü: içindeki de kurtulur
     }
 

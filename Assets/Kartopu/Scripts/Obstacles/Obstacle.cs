@@ -124,7 +124,11 @@ public class Obstacle : MonoBehaviour
 
     public void Break()
     {
-        if (sync != null && sync.IsSpawned) sync.ServerSetBroken(true);
+        if (sync != null && sync.IsSpawned)
+        {
+            if (sync.IsServer) sync.ServerSetBroken(true);
+            else { SetBrokenLocal(true); sync.RequestBreakRpc(); } // kendi topunu süren oyuncu: hemen kır, sunucuya bildir
+        }
         else SetBrokenLocal(true);
     }
 
