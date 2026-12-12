@@ -168,6 +168,13 @@ public class NightAtmosphere : MonoBehaviour
         sky = new GameObject("GeceGokyuzu").transform;
         sky.SetParent(root, false);
 
+        // Canlı gökyüzü: parlayan yıldızlar, kayan yıldızlar, samanyolu, kuzey ışıkları (pistin ilerisinde)
+        float trackYaw = 0f;
+        float far = path.finishDistance > 0f ? path.finishDistance : path.Length;
+        Vector3 along = path.PointAt(far) - path.PointAt(0f);
+        if (new Vector2(along.x, along.z).sqrMagnitude > 1f) trackYaw = Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg;
+        sky.gameObject.AddComponent<NightSkyFX>().Init(SkyRadius, trackYaw);
+
         // Yıldızlar: büyük bir küre üzerinde küçük parlak kareler (tek mesh)
         var verts = new List<Vector3>(); var cols = new List<Color>(); var tris = new List<int>();
         var rng = new System.Random(7);

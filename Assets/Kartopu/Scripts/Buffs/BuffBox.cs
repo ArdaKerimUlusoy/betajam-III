@@ -26,6 +26,13 @@ public class BuffBox : MonoBehaviour
     {
         sync = GetComponent<BuffBoxNetSync>();
         if (!visual && transform.childCount > 0) visual = transform.GetChild(0);
+        // Prefab'daki eski eğik küpün yerine parlayan altın gizem kutusu
+        if (visual)
+        {
+            var look = BuffBoxLook.Build(transform, visual.localPosition);
+            visual.gameObject.SetActive(false);
+            visual = look;
+        }
         if (visual) basePos = visual.localPosition;
         renderers = GetComponentsInChildren<Renderer>(true);
     }

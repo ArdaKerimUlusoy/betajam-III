@@ -332,26 +332,48 @@ public class UludagStart : MonoBehaviour
         Vector3 top = root.TransformPoint(new Vector3(off, st.y + 9.4f, -2f));
         var ups = new List<Vector3> { top + root.right * -2.1f };
         var downs = new List<Vector3> { top + root.right * 2.1f };
+        // Hat bütün pist boyunca, yolun tam ortasının üstünden geçer: iki yanda birer ayak, üstte pisti aşan
+        // kiriş (kapı gibi). Bir hat yukarı çıkar, öbürü aşağı iner; kabinler önümüzden üstümüze doğru gelir.
+        // Sarkaç çerçevelerinin ve ışıklı kemerlerin üstünde kalacak kadar yüksek.
         int n = path.points.Length;
-        float maxD = Mathf.Min(path.Length - 20f, 380f);
-        for (float d = 40f; d <= maxD; d += 45f)
+        float maxD = (path.finishDistance > 0f ? path.finishDistance : path.Length) - 25f;
+        const float h = 22.5f;        // halatın pistten yüksekliği
+        const float gap = 2.6f;       // iki halatın merkezden uzaklığı
+        float lastD = 40f;
+        for (float d = 40f; d <= maxD; d += 60f)
         {
             int i = Mathf.Clamp(Mathf.RoundToInt(d / path.step), 0, n - 1);
             Vector3 right = path.rights[i];
-            float w = path.widths[i] * 0.5f;
-            Vector3 b = path.points[i] + right * (w + 18f);
-            float h = 13f;
-            // direk + tabanında kar tümseği
+            float w = path.widths[i] * 0.5f + 2f;
+            Vector3 c = path.points[i];
+            float topY = c.y + h;
+            // Kirişin geçeceği yerde bir yapı varsa bu direği atla
+            if (Physics.CheckSphere(new Vector3(c.x, topY, c.z), 3f, ~0, QueryTriggerInteraction.Ignore)) continue;
             var pylon = new GameObject("TeleferikDirek").transform;
             pylon.SetParent(root, true);
-            pylon.position = b;
-            pylon.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(path.points[Mathf.Min(i + 1, n - 1)] - path.points[i], Vector3.up), Vector3.up);
-            Part(pylon, PrimitiveType.Cube, new Vector3(0f, h * 0.5f - 2f, 0f), new Vector3(0.7f, h + 4f, 0.7f), Steel);
-            Part(pylon, PrimitiveType.Cube, new Vector3(0f, h, 0f), new Vector3(5.2f, 0.4f, 0.5f), Steel);
-            Part(pylon, PrimitiveType.Sphere, new Vector3(0f, -2.2f, 0f), new Vector3(6f, 3f, 6f), Snow);
-            ups.Add(b + Vector3.up * h - pylon.right * 2.1f);
-            downs.Add(b + Vector3.up * h + pylon.right * 2.1f);
+            pylon.position = new Vector3(c.x, topY, c.z);
+            pylon.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(path.points[Mathf.Min(i + 1, n - 1)] - c, Vector3.up), Vector3.up);
+            // Ayaklar: yere kadar (uçurum kenarında aşağı iner)
+            foreach (int s in new[] { -1, 1 })
+            {
+                Vector3 legTop = c + right * s * w + Vector3.up * h;
+                float groundY = c.y - 30f;
+                if (Physics.Raycast(legTop + Vector3.down, Vector3.down, out RaycastHit hit, 60f, ~0, QueryTriggerInteraction.Ignore))
+                    groundY = hit.point.y;
+                float ph = legTop.y - groundY;
+                Part(pylon, PrimitiveType.Cube, new Vector3(s * w, -ph * 0.5f, 0f), new Vector3(0.6f, ph, 0.6f), Steel);
+                Part(pylon, PrimitiveType.Cube, new Vector3(s * (w - 1.3f), -1.3f, 0f), new Vector3(0.18f, 3.4f, 0.18f), Steel, new Vector3(0f, 0f, s * 45f)); // payanda
+                Part(pylon, PrimitiveType.Sphere, new Vector3(s * w, -ph, 0f), new Vector3(3f, 1.6f, 3f), Snow);
+            }
+            Part(pylon, PrimitiveType.Cube, new Vector3(0f, 0.2f, 0f), new Vector3(w * 2f + 0.6f, 0.45f, 0.5f), Steel);   // pisti aşan kiriş
+            Part(pylon, PrimitiveType.Cube, new Vector3(0f, 0.5f, 0f), new Vector3(w * 2f + 0.7f, 0.15f, 0.6f), Snow);
+            foreach (int s in new[] { -1, 1 })   // halat makaraları
+                Part(pylon, PrimitiveType.Cylinder, new Vector3(s * gap, -0.1f, 0f), new Vector3(0.5f, 0.12f, 0.5f), RockDark, new Vector3(0f, 0f, 90f));
+            ups.Add(c + Vector3.up * h - right * gap);
+            downs.Add(c + Vector3.up * h + right * gap);
+            lastD = d;
         }
+        BuildBottomStation(lastD);
         cableUp = Sag(ups);
         cableDown = Sag(downs);
         Cable("Halat1", cableUp);
@@ -360,9 +382,29 @@ public class UludagStart : MonoBehaviour
         downLen = Lengths(cableDown);
 
         // Kırmızı kabinler, iki hatta eşit aralıklı
-        float spacing = 34f;
+        float spacing = 46f;
         for (float u = 6f; u < upLen[upLen.Length - 1]; u += spacing) AddCabin(u, true);
         for (float u = 22f; u < downLen[downLen.Length - 1]; u += spacing) AddCabin(u, false);
+    }
+
+    /// <summary>Hattın alt ucunda kabinlerin döndüğü küçük istasyon (pistin sağında, son direğin dibinde).</summary>
+    void BuildBottomStation(float d)
+    {
+        int n = path.points.Length;
+        int i = Mathf.Clamp(Mathf.RoundToInt(d / path.step), 0, n - 1);
+        Vector3 right = path.rights[i];
+        Vector3 c = path.points[i];
+        Vector3 b = c + right * (path.widths[i] * 0.5f + 9f);
+        float y = c.y - 0.4f;
+        if (Physics.Raycast(b + Vector3.up * 20f, Vector3.down, out RaycastHit hit, 60f, ~0, QueryTriggerInteraction.Ignore)) y = hit.point.y;
+        var st = new GameObject("TeleferikAltIstasyon").transform;
+        st.SetParent(root, true);
+        st.position = new Vector3(b.x, y, b.z);
+        st.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(path.points[Mathf.Min(i + 1, n - 1)] - c, Vector3.up), Vector3.up);
+        Part(st, PrimitiveType.Cube, new Vector3(0f, 2f, 0f), new Vector3(8f, 4f, 9f), new Color(0.88f, 0.9f, 0.94f));
+        Part(st, PrimitiveType.Cube, new Vector3(-4.02f, 2.2f, 0f), new Vector3(0.1f, 1.3f, 7f), Window).GetComponent<Renderer>().sharedMaterial = Glow(Window);
+        Part(st, PrimitiveType.Cube, new Vector3(0f, 4.25f, 0f), new Vector3(9f, 0.5f, 10f), Red);
+        Part(st, PrimitiveType.Cube, new Vector3(0f, 4.65f, 0f), new Vector3(9.2f, 0.4f, 10.2f), Snow);
     }
 
     void StationLabel(Transform station)
@@ -427,17 +469,89 @@ public class UludagStart : MonoBehaviour
         lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 
+    static readonly Color CabinDark = new Color(0.16f, 0.17f, 0.2f);
+    static readonly Color CabinWarm = new Color(1f, 0.86f, 0.6f);
+    readonly List<Transform> cabinBodies = new List<Transform>();
+
+    /// <summary>
+    /// Gerçek gondol gibi kabin: halatta tekerlekli tutamak, ondan inen askı kolu, yuvarlak köşeli gövde,
+    /// her yanı cam (içi sıcak ışıklı), kubbe çatı, beyaz şerit. Gövde askıda hafifçe sallanır.
+    /// Parçalar malzemeye göre birleştirilir (kabin başına birkaç çizim).
+    /// </summary>
     void AddCabin(float u, bool up)
     {
         var cab = new GameObject("Kabin").transform;
         cab.SetParent(root, true);
-        Part(cab, PrimitiveType.Cube, new Vector3(0f, -0.9f, 0f), new Vector3(0.08f, 1.8f, 0.08f), Steel);        // askı
-        Part(cab, PrimitiveType.Cube, new Vector3(0f, -2.6f, 0f), new Vector3(1.7f, 1.7f, 1.9f), Red);             // gövde
-        Part(cab, PrimitiveType.Cube, new Vector3(0f, -2.35f, 0f), new Vector3(1.75f, 0.6f, 1.6f), new Color(0.7f, 0.85f, 0.95f), Vector3.zero, 0.8f); // camlar
-        Part(cab, PrimitiveType.Cube, new Vector3(0f, -1.65f, 0f), new Vector3(1.9f, 0.25f, 2.1f), Snow);         // karlı çatı
+
+        // Halat üstündeki tutamak + iki makara
+        Part(cab, PrimitiveType.Cube, new Vector3(0f, 0.02f, 0f), new Vector3(0.3f, 0.3f, 1.1f), CabinDark);
+        foreach (float z in new[] { -0.36f, 0.36f })
+            Part(cab, PrimitiveType.Cylinder, new Vector3(0f, 0.2f, z), new Vector3(0.34f, 0.07f, 0.34f), Steel, new Vector3(0f, 0f, 90f));
+
+        // Sallanan kısım: askı + gövde
+        var body = new GameObject("Govde").transform;
+        body.SetParent(cab, false);
+        Part(body, PrimitiveType.Cube, new Vector3(0f, -0.75f, 0f), new Vector3(0.11f, 1.5f, 0.11f), CabinDark);                       // askı kolu
+        Part(body, PrimitiveType.Cube, new Vector3(0f, -1.55f, 0.18f), new Vector3(0.11f, 0.11f, 0.5f), CabinDark, new Vector3(-35f, 0f, 0f));
+        Part(body, PrimitiveType.Cube, new Vector3(0f, -1.78f, 0f), new Vector3(0.1f, 0.1f, 1.5f), CabinDark);                          // çatı boyunduruğu
+
+        // Kubbe çatı + kar
+        Part(body, PrimitiveType.Sphere, new Vector3(0f, -2.05f, 0f), new Vector3(2.05f, 0.55f, 2.25f), Red, default, 0.45f);
+        Part(body, PrimitiveType.Sphere, new Vector3(0f, -1.92f, 0f), new Vector3(1.6f, 0.32f, 1.8f), Snow);
+
+        // Cam bandı (içi sıcak ışık) ve dikmeler
+        Part(body, PrimitiveType.Cube, new Vector3(0f, -2.62f, 0f), new Vector3(1.78f, 0.86f, 1.98f), CabinWarm).GetComponent<Renderer>().sharedMaterial = Glow(CabinWarm);
+        foreach (int sx in new[] { -1, 1 })
+            foreach (int sz in new[] { -1, 1 })   // yuvarlak köşeler
+                Part(body, PrimitiveType.Cylinder, new Vector3(sx * 0.8f, -2.92f, sz * 0.9f), new Vector3(0.32f, 0.82f, 0.32f), Red, default, 0.45f);
+        foreach (int s in new[] { -1, 1 })
+        {
+            Part(body, PrimitiveType.Cube, new Vector3(s * 0.9f, -2.62f, 0f), new Vector3(0.05f, 0.88f, 0.08f), CabinDark);   // yan dikme
+            Part(body, PrimitiveType.Cube, new Vector3(0f, -2.62f, s * 1f), new Vector3(0.08f, 0.88f, 0.05f), CabinDark);     // ön/arka dikme
+        }
+
+        // Alt gövde, beyaz şerit, yuvarlak taban, kapı çizgisi
+        Part(body, PrimitiveType.Cube, new Vector3(0f, -3.38f, 0f), new Vector3(1.82f, 0.66f, 2.02f), Red, default, 0.45f);
+        Part(body, PrimitiveType.Cube, new Vector3(0f, -3.07f, 0f), new Vector3(1.86f, 0.1f, 2.06f), Snow);
+        Part(body, PrimitiveType.Sphere, new Vector3(0f, -3.72f, 0f), new Vector3(1.85f, 0.36f, 2.05f), CabinDark);
+        Part(body, PrimitiveType.Cube, new Vector3(0.92f, -3.0f, 0f), new Vector3(0.02f, 1.5f, 0.04f), CabinDark);
+
+        CombineChildren(body);
+        CombineChildren(cab);
         cabins.Add(cab);
+        cabinBodies.Add(body);
         cabinU.Add(u);
         cabinOnUp.Add(up);
+    }
+
+    /// <summary>Bir objenin doğrudan çocuğu olan basit parçaları malzemeye göre tek mesh'te birleştirir.</summary>
+    void CombineChildren(Transform t)
+    {
+        var groups = new Dictionary<Material, List<CombineInstance>>();
+        var toRemove = new List<GameObject>();
+        Matrix4x4 inv = t.worldToLocalMatrix;
+        foreach (Transform ch in t)
+        {
+            if (ch.childCount > 0) continue;
+            var mf = ch.GetComponent<MeshFilter>();
+            var mr = ch.GetComponent<MeshRenderer>();
+            if (!mf || !mr || !mf.sharedMesh) continue;
+            if (!groups.TryGetValue(mr.sharedMaterial, out var l)) groups[mr.sharedMaterial] = l = new List<CombineInstance>();
+            l.Add(new CombineInstance { mesh = mf.sharedMesh, transform = inv * ch.localToWorldMatrix });
+            toRemove.Add(ch.gameObject);
+        }
+        foreach (var go in toRemove) Destroy(go);
+        foreach (var kv in groups)
+        {
+            var mesh = new Mesh { name = "KabinParca" };
+            mesh.CombineMeshes(kv.Value.ToArray(), true, true);
+            var go = new GameObject("Parca");
+            go.transform.SetParent(t, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = kv.Key;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
     }
 
     // ---------------- Küçük süsler ----------------
@@ -540,7 +654,7 @@ public class UludagStart : MonoBehaviour
 
         if (bullWheel) bullWheel.localEulerAngles = new Vector3(0f, t * 25f, 0f);
         if (cableUp == null) return;
-        float speed = 3f * Time.deltaTime;
+        float speed = 4f * Time.deltaTime;
         float upEnd = upLen[upLen.Length - 1], downEnd = downLen[downLen.Length - 1];
         for (int i = 0; i < cabins.Count; i++)
         {
@@ -555,6 +669,13 @@ public class UludagStart : MonoBehaviour
             Vector3 pos = onUp ? Along(cableUp, upLen, u, out dir) : Along(cableDown, downLen, u, out dir);
             dir.y = 0f;
             cabins[i].SetPositionAndRotation(pos, dir.sqrMagnitude > 0.001f ? Quaternion.LookRotation(dir) : cabins[i].rotation);
+            // Askıda hafif sallanma (rüzgârda biraz daha)
+            if (i < cabinBodies.Count && cabinBodies[i])
+            {
+                float wind = 1f + SnowStorm.Intensity * 2.5f;
+                cabinBodies[i].localRotation = Quaternion.Euler(Mathf.Sin(t * 1.1f + i * 1.7f) * 2.2f * wind, 0f,
+                                                                Mathf.Sin(t * 0.8f + i * 2.3f) * 3.2f * wind);
+            }
         }
     }
 

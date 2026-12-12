@@ -146,6 +146,7 @@ public partial class GameUI
 
         SnowballThrower.AnyEnded += OnAnyThrowEnded;
         AvalancheFX.Spawned += OnAvalancheSpawned;
+        SnowStorm.Started += OnSnowStormStarted;
         BuildSwallowUi();
     }
 
@@ -277,6 +278,7 @@ public partial class GameUI
         VillageField.Smashed -= OnVillageSmashed;
         SnowballThrower.AnyEnded -= OnAnyThrowEnded;
         AvalancheFX.Spawned -= OnAvalancheSpawned;
+        SnowStorm.Started -= OnSnowStormStarted;
         Hook(null);
     }
 
@@ -358,6 +360,13 @@ public partial class GameUI
         Banner("ÇIĞ GELİYOR!", "Arkana dikkat!", purple, 2f);
         FlashEdge(purple, 0.45f);
         if (SnowballCamera.Main) SnowballCamera.Main.AddShake(0.3f);
+    }
+
+    void OnSnowStormStarted()
+    {
+        Color frost = new Color(0.62f, 0.8f, 1f);
+        Banner("KAR FIRTINASI!", "Rüzgâr sertleşiyor, görüş azalıyor", frost, 2.2f);
+        FlashEdge(Color.white, 0.35f);
     }
 
     void Banner(string title, string sub, Color color, float life = 1.4f)

@@ -8,7 +8,7 @@ using UnityEngine;
 public class GameSnowfall : MonoBehaviour
 {
     [Tooltip("Saniyede düşen tane sayısı.")]
-    public float rate = 220f;
+    public float rate = 700f;
 
     ParticleSystem ps;
     Transform cam;
@@ -39,12 +39,13 @@ public class GameSnowfall : MonoBehaviour
         main.loop = true;
         main.playOnAwake = true;
         main.duration = 5f;
-        main.maxParticles = 2500;
-        main.simulationSpace = ParticleSystemSimulationSpace.World; // kamera ilerlerken taneler geride kalır
+        main.maxParticles = 12000;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.emitterVelocityMode = ParticleSystemEmitterVelocityMode.Transform;
         main.startLifetime = new ParticleSystem.MinMaxCurve(5f, 8f);
         main.startSpeed = 0f;
-        main.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.14f);
-        main.startColor = new Color(1f, 1f, 1f, 0.85f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.16f);
+        main.startColor = new Color(1f, 1f, 1f, 0.9f);
         main.gravityModifier = 0f;
 
         var em = ps.emission;
@@ -53,8 +54,15 @@ public class GameSnowfall : MonoBehaviour
         // Kameranın önünde ve üstünde geniş, yassı kutu
         var sh = ps.shape;
         sh.shapeType = ParticleSystemShapeType.Box;
-        sh.scale = new Vector3(70f, 1f, 70f);
-        sh.position = new Vector3(0f, 14f, 22f);
+        sh.scale = new Vector3(56f, 1f, 60f);
+        sh.position = new Vector3(0f, 12f, 20f);
+
+        // Taneler kamerayla birlikte ilerlesin: hızlı giderken kar kutusu geride kalıp yağış kesilmesin.
+        // Hızın küçük bir kısmı aktarılmaz → kar yine akıp geçiyormuş gibi görünür.
+        var inh = ps.inheritVelocity;
+        inh.enabled = true;
+        inh.mode = ParticleSystemInheritVelocityMode.Current;
+        inh.curve = new ParticleSystem.MinMaxCurve(0.85f);
 
         var vel = ps.velocityOverLifetime;
         vel.enabled = true;
@@ -79,13 +87,26 @@ public class GameSnowfall : MonoBehaviour
         var r = GetComponent<ParticleSystemRenderer>();
         r.sharedMaterial = FxMaterials.Particle;
         r.renderMode = ParticleSystemRenderMode.Billboard;
-        r.maxParticleSize = 0.012f;   // kameraya çok yaklaşan tane ekranı kaplamasın
+        r.maxParticleSize = 0.016f;   // kameraya çok yaklaşan tane ekranı kaplamasın
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         r.receiveShadows = false;
 
         // İlk karede ekran boş görünmesin: havayı önceden doldur
         ps.Simulate(6f, true, true);
         ps.Play();
+    }
+
+    void Update()
+    {
+        if (!ps) return;
+        // Fırtınada yağış yoğunlaşır ve rüzgârla yana savrulur
+        float k = SnowStorm.Intensity;
+        Vector3 w = SnowStorm.Wind;
+        var em = ps.emission;
+        em.rateOverTime = rate * (1f + k * 1.5f);
+        var vel = ps.velocityOverLifetime;
+        vel.x = new ParticleSystem.MinMaxCurve(0.2f + w.x * 0.7f, 0.9f + w.x);
+        vel.z = new ParticleSystem.MinMaxCurve(-0.3f + w.z * 0.7f, 0.3f + w.z);
     }
 
     void LateUpdate()
