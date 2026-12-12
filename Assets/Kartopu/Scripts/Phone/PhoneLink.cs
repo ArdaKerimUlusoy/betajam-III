@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -196,8 +197,20 @@ public class PhoneLink : MonoBehaviour
         Close();
     }
 
+    // Sunucudan gelen mesajlar arka planda okunur, burada (ana iş parçacığında) hepsi birden işlenir.
+    // Eskiden her mesaj bir kare bekliyordu: 4 telefon x 30 mesaj/sn > kare hızı olunca kuyruk birikiyor,
+    // telefonla oynayanlar giderek artan gecikme (lag) yaşıyordu.
+    readonly ConcurrentQueue<string> inbox = new ConcurrentQueue<string>();
+
+    /// <summary>Bekleyen tüm mesajları hemen işle (FixedUpdate'ten de çağrılabilir; en taze girdi için).</summary>
+    public void Pump()
+    {
+        while (inbox.TryDequeue(out var json)) Handle(json);
+    }
+
     void Update()
     {
+        Pump();
         // Buton basışlarını tek karelik olaylara çevir.
         if (!PhoneConnected && QrTexture == null) TailServerLog();
 
@@ -277,7 +290,8 @@ public class PhoneLink : MonoBehaviour
             WebSocketReceiveResult result;
             do
             {
-                result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), token);
+                // ConfigureAwait(false): okuma ana iş parçacığını (kareyi) beklemez.
+                result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), token).ConfigureAwait(false);
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
                     status = "Sunucu bağlantıyı kapattı.";
@@ -286,7 +300,7 @@ public class PhoneLink : MonoBehaviour
                 sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
             } while (!result.EndOfMessage);
 
-            Handle(sb.ToString());
+            inbox.Enqueue(sb.ToString());
         }
     }
 

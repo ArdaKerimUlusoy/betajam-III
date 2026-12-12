@@ -228,9 +228,12 @@ public class SnowballNetwork : NetworkBehaviour
     void FixedUpdate()
     {
         if (!IsSpawned) return;
+        if (PhoneLink.Instance) PhoneLink.Instance.Pump();   // telefondan gelen en taze girdi
 
         if (IsServer)
         {
+            // Sunucuda top her zaman fizikle hareket eder (yutulmuş/erimiş değilse).
+            if (rb.isKinematic && !ball.Held && !ball.Consumed) rb.isKinematic = false;
             var race = RaceManager.Instance;
             bool canMove = race == null || race.InputAllowed;
             // Host bu oyuncunun telefonunu doğrudan alıyorsa onu kullan (istemci turunu beklemez).

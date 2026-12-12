@@ -168,11 +168,11 @@
 <script>
 (() => {
   // ---------- Ayarlar ----------
-  const SEND_HZ = 30;
+  const SEND_HZ = 60;
   const STEER_MAX_DEG = 30;   // bu kadar eğince tam dönüş
   const THROTTLE_MAX_DEG = 25;
   const DEAD = 0.08;          // ölü bölge
-  const SMOOTH = 0.35;        // yumuşatma (0..1, büyük = daha tepkili)
+  const SMOOTH = 0.6;         // yumuşatma (0..1, büyük = daha tepkili; 60 Hz için)
   const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
                  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
