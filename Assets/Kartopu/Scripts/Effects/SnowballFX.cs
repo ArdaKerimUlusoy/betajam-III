@@ -266,6 +266,8 @@ public class SnowballFX : MonoBehaviour
             float drop = (refSize - size) / refSize;
             refSize = size;
             SnowFX.Burst(p, radius, 30);
+            // topun çevresinden kopan kar parçaları: ne kadar çok küçüldüyse o kadar çok
+            SnowFX.Chunks(p, radius, Mathf.RoundToInt(Mathf.Lerp(8f, 30f, Mathf.Clamp01(drop * 6f))));
             Play(SoundBank.Sfx.Hit, Mathf.Clamp01(0.5f + drop * 4f));
             if (IsCameraTarget) SnowballCamera.Main.AddShake(Mathf.Clamp(0.3f + drop * 3f, 0.3f, 1f));
         }

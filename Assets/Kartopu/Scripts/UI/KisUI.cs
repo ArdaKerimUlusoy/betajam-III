@@ -27,6 +27,8 @@ public static class KisUI
     public static readonly Color GoldDark = Hex("B8862F");
     public static readonly Color Okay = Hex("59D966");
     public static readonly Color OkayBg = Hex("D8F5DD");
+    /// <summary>El çizimi kenar çizgilerinin "keçeli kalem" mürekkebi.</summary>
+    public static readonly Color Ink = Hex("1B2340");
 
     /// <summary>Oyuncu renkleri (P1 kırmızı, P2 mavi, P3 yeşil, P4 sarı).</summary>
     public static readonly Color[] Players = { Hex("FF5959"), Hex("4D99FF"), Hex("59D966"), Hex("FFCC40") };
@@ -63,6 +65,103 @@ public static class KisUI
             if (!semi) semi = Bold;
             return semi;
         }
+    }
+
+    // ---------------- El çizimi görünüm (Resources/UI/El) ----------------
+    // Dosyalar varsa paneller/butonlar kalem çizgili, kesik kâğıt görünümünde çizilir.
+    // Yoksa aşağıdaki kodla üretilen düz yuvarlak sprite'lara geri dönülür.
+
+    const float HandRef = 64f; // el çizimi panel dokusunun dilim kenarı (px) = 1 birim yarıçap
+    static bool handTried;
+    static Sprite handFill, handInk, handGloss, handDiscFill, handDiscInk, snowCap;
+
+    static void LoadHand()
+    {
+        if (handTried) return;
+        handTried = true;
+        handFill = SpriteFrom("UI/El/PanelDolgu", 64f);
+        handInk = SpriteFrom("UI/El/PanelMurekkep", 64f);
+        handGloss = SpriteFrom("UI/El/PanelParlak", 64f);
+        handDiscFill = SpriteFrom("UI/El/DaireDolgu", 0f);
+        handDiscInk = SpriteFrom("UI/El/DaireMurekkep", 0f);
+        var cap = Resources.Load<Texture2D>("UI/El/KarKapak");
+        if (cap)
+            snowCap = Sprite.Create(cap, new Rect(0, 0, cap.width, cap.height), new Vector2(0.5f, 0f), 100f, 0,
+                                    SpriteMeshType.FullRect, new Vector4(120f, 0f, 120f, 0f));
+    }
+
+    static Sprite SpriteFrom(string resource, float border)
+    {
+        var t = Resources.Load<Texture2D>(resource);
+        if (!t) return null;
+        return Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(0.5f, 0.5f), 100f, 0,
+                             SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+    }
+
+    /// <summary>El çizimi doku dosyaları bulundu mu?</summary>
+    public static bool HandDrawn { get { LoadHand(); return handFill != null && handInk != null; } }
+
+    static float RefRadius => HandDrawn ? HandRef : 32f;
+
+    /// <summary>Bir panelin köşe yarıçapı (Panel'e verilen değer).</summary>
+    public static float RadiusOf(Image img) => RefRadius / Mathf.Max(0.01f, img.pixelsPerUnitMultiplier);
+
+    /// <summary>Taban gölgesi: el çizimi görünümde mürekkebe yakın, sert "çıkartma" gölgesi.</summary>
+    public static Color InkLip(Color c)
+    {
+        if (!HandDrawn) return c;
+        var l = Color.Lerp(c, Ink, 0.7f);
+        l.a = Mathf.Max(c.a, 0.85f);
+        return l;
+    }
+
+    /// <summary>İsimden sabit, küçük bir eğim (°): butonlar elle yapıştırılmış gibi dursun.</summary>
+    static float Tilt(string name)
+    {
+        int h = 0;
+        foreach (char ch in name) h = h * 31 + ch;
+        return ((h & 0x7fffffff) % 5 - 2) * 0.55f;
+    }
+
+    /// <summary>Sahibinin üstüne gerilmiş katman (mürekkep çizgisi / parlaklık).</summary>
+    static Image Overlay(Image owner, string name, Sprite sprite, Color color, Image.Type type)
+    {
+        var rt = Node(owner.transform, name);
+        Stretch(rt);
+        var img = rt.gameObject.AddComponent<Image>();
+        img.sprite = sprite;
+        img.type = type;
+        img.pixelsPerUnitMultiplier = owner.pixelsPerUnitMultiplier;
+        img.color = color;
+        img.raycastTarget = false;
+        rt.gameObject.AddComponent<InkSync>().source = owner;
+        return img;
+    }
+
+    /// <summary>
+    /// Öne çıkan butonun/panelin üstüne el çizimi kar kümesi oturtur (sarkan saçaklarıyla).
+    /// height: kar kümesinin yüksekliği (px).
+    /// </summary>
+    public static Image SnowCap(Component target, float height = 56f)
+    {
+        LoadHand();
+        if (!snowCap || !target) return null;
+        var host = (RectTransform)target.transform;
+        var hostImg = host.GetComponent<Image>();
+        float inset = hostImg ? RadiusOf(hostImg) * 0.3f : 10f;
+        var rt = Node(host, "KarKapak");
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(0.5f, 0f);
+        rt.sizeDelta = new Vector2(-2f * inset, height);
+        // Dokuda panelin üst kenarı alttan 46/150 yükseklikte; birkaç px içeri otursun.
+        rt.anchoredPosition = new Vector2(0f, -height * (46f / 150f) - 3f);
+        var cap = rt.gameObject.AddComponent<Image>();
+        cap.sprite = snowCap;
+        cap.type = Image.Type.Tiled;
+        cap.pixelsPerUnitMultiplier = 150f / height;
+        cap.raycastTarget = false;
+        return cap;
     }
 
     // ---------------- Sprite'lar ----------------
@@ -184,23 +283,29 @@ public static class KisUI
 
     // ---------------- Parçalar ----------------
 
-    /// <summary>Yuvarlak köşeli panel. radius px cinsinden.</summary>
-    public static Image Panel(Transform parent, string name, Color color, float radius = 30f)
+    /// <summary>
+    /// Yuvarlak köşeli panel. radius px cinsinden. El çizimi görünümde kenarına kalem çizgisi eklenir
+    /// (ink: false ile kapatılır; çok küçük yarıçaplı ya da yarı saydam panellerde zaten çizilmez).
+    /// </summary>
+    public static Image Panel(Transform parent, string name, Color color, float radius = 30f, bool ink = true)
     {
         var rt = Node(parent, name);
         var img = rt.gameObject.AddComponent<Image>();
-        img.sprite = Rounded;
+        bool hand = HandDrawn;
+        img.sprite = hand ? handFill : Rounded;
         img.type = Image.Type.Sliced;
-        img.pixelsPerUnitMultiplier = 32f / Mathf.Max(1f, radius);
+        img.pixelsPerUnitMultiplier = RefRadius / Mathf.Max(1f, radius);
         img.color = color;
         img.raycastTarget = false;
+        if (hand && ink && radius >= 10f && color.a >= 0.6f)
+            Overlay(img, "Murekkep", handInk, Ink, Image.Type.Sliced);
         return img;
     }
 
     /// <summary>Panelin altına "taban gölgesi" (tasarımdaki 0 6px 0 gölge).</summary>
     public static Image Lip(Image panel, Color color, float depth = 6f)
     {
-        var lip = Panel(panel.transform.parent, panel.name + "_Golge", color, 32f / panel.pixelsPerUnitMultiplier);
+        var lip = Panel(panel.transform.parent, panel.name + "_Golge", InkLip(color), RadiusOf(panel), false);
         lip.transform.SetSiblingIndex(panel.transform.GetSiblingIndex());
         var follow = lip.gameObject.AddComponent<FollowRect>();
         follow.target = panel.rectTransform;
@@ -208,13 +313,16 @@ public static class KisUI
         return lip;
     }
 
-    public static Image Disc(Transform parent, string name, Color color)
+    /// <summary>Daire. ink: true ise kenarına kalem çizgisi (büyük, öne çıkan daireler için).</summary>
+    public static Image Disc(Transform parent, string name, Color color, bool ink = false)
     {
         var rt = Node(parent, name);
         var img = rt.gameObject.AddComponent<Image>();
-        img.sprite = Circle;
+        bool hand = HandDrawn && handDiscFill;
+        img.sprite = hand ? handDiscFill : Circle;
         img.color = color;
         img.raycastTarget = false;
+        if (hand && ink && handDiscInk) Overlay(img, "Murekkep", handDiscInk, Ink, Image.Type.Simple);
         return img;
     }
 
@@ -270,10 +378,15 @@ public static class KisUI
         b.targetGraphic = bg;
         if (onClick != null) b.onClick.AddListener(onClick);
         b.onClick.AddListener(ClickSound);
+        if (HandDrawn)
+        {
+            if (handGloss) Overlay(bg, "Parlak", handGloss, new Color(1f, 1f, 1f, 0.55f), Image.Type.Sliced);
+            bg.rectTransform.localEulerAngles = new Vector3(0f, 0f, Tilt(name));
+        }
         var t = Label(bg.transform, "Yazi", label, fontSize, textColor, TextAnchor.MiddleCenter);
         Stretch(t.rectTransform);
         t.rectTransform.offsetMin = new Vector2(10f, 4f);
-        bg.gameObject.AddComponent<UIPop>().lipColor = lip;
+        bg.gameObject.AddComponent<UIPop>().lipColor = InkLip(lip);
         return b;
     }
 
@@ -319,7 +432,7 @@ public static class KisUI
         field.selectionColor = A(Gold, 0.45f);
         field.customCaretColor = true;
         field.caretWidth = 3;
-        bg.gameObject.AddComponent<UIPop>().lipColor = IceShadow;
+        bg.gameObject.AddComponent<UIPop>().lipColor = InkLip(IceShadow);
         return field;
     }
 

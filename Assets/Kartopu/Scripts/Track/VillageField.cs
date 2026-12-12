@@ -141,7 +141,12 @@ public class VillageField : MonoBehaviour
         flyAge[i] = 0f;
         flying.Add(i);
 
-        if (burstsThisFrame++ < 4) SnowFX.Burst(basePos[i] + Vector3.up * items[i].height * 0.5f, items[i].radius, 14);
+        if (burstsThisFrame++ < 4)
+        {
+            SnowFX.Burst(basePos[i] + Vector3.up * items[i].height * 0.5f, items[i].radius, 14);
+            // çarpılan taraftan topun kendisinden de kar kopar
+            SnowFX.Chunks(ballPos, ball.Radius, 5, away);
+        }
         if (soundsThisFrame++ < 2)
             SoundBank.Play(SoundBank.Sfx.Break, basePos[i], 0.45f, UnityEngine.Random.Range(0.9f, 1.4f) / Mathf.Max(0.6f, items[i].radius));
         if (SnowballCamera.Main && SnowballCamera.Main.target == ball) SnowballCamera.Main.AddShake(0.04f + items[i].mass * 0.02f);
@@ -154,6 +159,8 @@ public class VillageField : MonoBehaviour
             else OfflinePoints += items[i].points;
             float size = Mathf.Max(0.4f, ball.CurrentSize);
             ball.Nudge(Mathf.Clamp01(1f - speedLossPerMass * items[i].mass / (size * size)));
+            // köyde her çarptığın yapı topundan biraz kar koparır (büyük yapı daha çok)
+            ball.Shrink(Mathf.Clamp(0.006f * items[i].radius, 0.003f, 0.015f));
         }
     }
 

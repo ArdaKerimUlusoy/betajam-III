@@ -14,19 +14,42 @@ public partial class GameUI
         Backdrop(menuRoot, "UI/MenuArka", KisUI.Ice);
         var flakes = KisUI.Node(menuRoot, "KarTaneleri");
         KisUI.Stretch(flakes);
-        flakes.gameObject.AddComponent<UIFlakes>().count = 46;
+        flakes.gameObject.AddComponent<UIFlakes>().count = 130;
 
-        var t = KisUI.Label(menuRoot, "Baslik", "KARTOPU", 150, KisUI.Navy, TextAnchor.UpperLeft);
-        KisUI.Place(t.rectTransform, KisUI.TopLeft, 150f, 70f, 900f, 170f);
-        KisUI.Drop(t, KisUI.A(Color.white, 0.6f), 0f, -5f);
-        var t2 = KisUI.Label(menuRoot, "Baslik2", "YARIŞI", 104, KisUI.Berry, TextAnchor.UpperLeft);
-        KisUI.Place(t2.rectTransform, KisUI.TopLeft, 156f, 218f, 700f, 120f);
-        KisUI.Drop(t2, KisUI.A(Color.white, 0.6f), 0f, -4f);
+        // Sol altta RGB LED'li yılbaşı ağacı (butonların arkasında kalır)
+        var led = LedTree.Create(menuRoot, 360f);
+        if (led)
+        {
+            var lrtTree = (RectTransform)led.transform;
+            KisUI.Place(lrtTree, KisUI.BottomLeft, 22f, -6f, lrtTree.sizeDelta.x, 360f);
+        }
+
+        var logoTex = Resources.Load<Texture2D>("UI/El/Logo");
+        if (logoTex)
+        {
+            // El yazısı logo (Resources/UI/El/Logo.png)
+            var lrt = KisUI.Node(menuRoot, "Logo");
+            var logo = lrt.gameObject.AddComponent<Image>();
+            logo.sprite = Sprite.Create(logoTex, new Rect(0, 0, logoTex.width, logoTex.height), new Vector2(0.5f, 0.5f), 100f);
+            logo.preserveAspect = true;
+            logo.raycastTarget = false;
+            KisUI.Place(lrt, KisUI.TopLeft, 112f, 34f, 760f, 290f);
+        }
+        else
+        {
+            var t = KisUI.Label(menuRoot, "Baslik", "KARTOPU", 150, KisUI.Navy, TextAnchor.UpperLeft);
+            KisUI.Place(t.rectTransform, KisUI.TopLeft, 150f, 70f, 900f, 170f);
+            KisUI.Drop(t, KisUI.A(Color.white, 0.6f), 0f, -5f);
+            var t2 = KisUI.Label(menuRoot, "Baslik2", "YARIŞI", 104, KisUI.Berry, TextAnchor.UpperLeft);
+            KisUI.Place(t2.rectTransform, KisUI.TopLeft, 156f, 218f, 700f, 120f);
+            KisUI.Drop(t2, KisUI.A(Color.white, 0.6f), 0f, -4f);
+        }
         var tag = KisUI.Label(menuRoot, "Slogan", "Yuvarlan, büyü, kar at — sonunda köyü yık!", 32, KisUI.Hex("3F5582"), TextAnchor.UpperLeft, false);
         KisUI.Place(tag.rectTransform, KisUI.TopLeft, 156f, 345f, 760f, 44f);
 
         hostButton = KisUI.Button(menuRoot, "OdaKur", "+  Oda Kur", 36, KisUI.Berry, KisUI.BerryDark, Color.white, OnHostClicked);
         KisUI.Place((RectTransform)hostButton.transform, KisUI.TopLeft, 150f, 425f, 560f, 88f);
+        KisUI.SnowCap(hostButton, 58f);
 
         codeField = KisUI.Input(menuRoot, "OdaKodu", "ODA KODU", 34, 10);
         KisUI.Place((RectTransform)codeField.transform, KisUI.TopLeft, 150f, 533f, 316f, 88f);
@@ -48,14 +71,9 @@ public partial class GameUI
         menuStatus = KisUI.Paragraph(menuRoot, "Durum", "", 24, KisUI.BerryDark);
         KisUI.Place(menuStatus.rectTransform, KisUI.TopLeft, 156f, 740f, 640f, 90f);
 
-        var chip = KisUI.Panel(menuRoot, "TelefonIpucu", KisUI.Snow, 28f);
-        KisUI.Place(chip.rectTransform, KisUI.BottomLeft, 470f, 44f, 660f, 56f);
-        KisUI.Lip(chip, KisUI.Hex("C9D8EE"), 4f);
-        var chipText = KisUI.Label(chip.transform, "Yazi", "Telefonun kumandan: lobide ekrandaki QR'ı okut", 22, KisUI.Navy, TextAnchor.MiddleCenter);
-        KisUI.Stretch(chipText.rectTransform).offsetMin = new Vector2(0f, 2f);
-
-        var jam = KisUI.Label(menuRoot, "Jam", "Betajam III", 20, KisUI.Muted, TextAnchor.LowerRight);
-        KisUI.Place(jam.rectTransform, KisUI.BottomRight, 40f, 30f, 300f, 30f);
+        var studio = KisUI.Label(menuRoot, "Studyo", "ZIRVE GAMES", 30, KisUI.Navy, TextAnchor.LowerRight);
+        KisUI.Place(studio.rectTransform, KisUI.BottomRight, 40f, 26f, 400f, 40f);
+        KisUI.Drop(studio, KisUI.A(Color.white, 0.7f), 0f, -3f);
     }
 
     void UpdateMenu()

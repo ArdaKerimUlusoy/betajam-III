@@ -1,0 +1,99 @@
+using UnityEngine;
+
+/// <summary>
+/// Oyun içi hafif kar yağışı. Kameraya bağlı geniş bir kutudan, kameranın biraz önüne ve üstüne yağar;
+/// taneler küçük ve seyrek, yakına gelenler ekranda büyümez (görüşü kapatmaz).
+/// Sahneye bir şey eklemek gerekmez: SnowballCamera olan her sahnede kendiliğinden kurulur.
+/// </summary>
+public class GameSnowfall : MonoBehaviour
+{
+    [Tooltip("Saniyede düşen tane sayısı.")]
+    public float rate = 220f;
+
+    ParticleSystem ps;
+    Transform cam;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (s, m) => Ensure();
+        Ensure();
+    }
+
+    static void Ensure()
+    {
+        var sc = FindFirstObjectByType<SnowballCamera>();
+        if (!sc || sc.GetComponentInChildren<GameSnowfall>()) return;
+        var go = new GameObject("KarYagisi");
+        go.transform.SetParent(sc.transform, false);
+        go.AddComponent<GameSnowfall>();
+    }
+
+    void Start()
+    {
+        cam = transform.parent;
+        ps = gameObject.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        var main = ps.main;
+        main.loop = true;
+        main.playOnAwake = true;
+        main.duration = 5f;
+        main.maxParticles = 2500;
+        main.simulationSpace = ParticleSystemSimulationSpace.World; // kamera ilerlerken taneler geride kalır
+        main.startLifetime = new ParticleSystem.MinMaxCurve(5f, 8f);
+        main.startSpeed = 0f;
+        main.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.14f);
+        main.startColor = new Color(1f, 1f, 1f, 0.85f);
+        main.gravityModifier = 0f;
+
+        var em = ps.emission;
+        em.rateOverTime = rate;
+
+        // Kameranın önünde ve üstünde geniş, yassı kutu
+        var sh = ps.shape;
+        sh.shapeType = ParticleSystemShapeType.Box;
+        sh.scale = new Vector3(70f, 1f, 70f);
+        sh.position = new Vector3(0f, 14f, 22f);
+
+        var vel = ps.velocityOverLifetime;
+        vel.enabled = true;
+        vel.space = ParticleSystemSimulationSpace.World;
+        vel.x = new ParticleSystem.MinMaxCurve(0.2f, 0.9f);   // hafif rüzgâr
+        vel.y = new ParticleSystem.MinMaxCurve(-2.4f, -1.4f);
+        vel.z = new ParticleSystem.MinMaxCurve(-0.3f, 0.3f);
+
+        var noise = ps.noise;
+        noise.enabled = true;
+        noise.strength = 0.6f;
+        noise.frequency = 0.35f;
+        noise.scrollSpeed = 0.2f;
+
+        var col = ps.colorOverLifetime;
+        col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                  new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.1f), new GradientAlphaKey(1f, 0.85f), new GradientAlphaKey(0f, 1f) });
+        col.color = g;
+
+        var r = GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial = FxMaterials.Particle;
+        r.renderMode = ParticleSystemRenderMode.Billboard;
+        r.maxParticleSize = 0.012f;   // kameraya çok yaklaşan tane ekranı kaplamasın
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+
+        // İlk karede ekran boş görünmesin: havayı önceden doldur
+        ps.Simulate(6f, true, true);
+        ps.Play();
+    }
+
+    void LateUpdate()
+    {
+        // Kutu kameranın baktığı yöne dönsün ama yere paralel kalsın
+        if (!cam) return;
+        Vector3 f = cam.forward;
+        f.y = 0f;
+        if (f.sqrMagnitude > 0.001f) transform.rotation = Quaternion.LookRotation(f.normalized, Vector3.up);
+    }
+}

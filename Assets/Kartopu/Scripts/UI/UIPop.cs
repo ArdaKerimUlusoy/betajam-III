@@ -24,7 +24,7 @@ public class UIPop : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, I
         var img = GetComponent<Image>();
         if (img && lipColor.a > 0f)
         {
-            lip = KisUI.Panel(transform.parent, name + "_Taban", lipColor, 32f / Mathf.Max(0.01f, img.pixelsPerUnitMultiplier));
+            lip = KisUI.Panel(transform.parent, name + "_Taban", lipColor, KisUI.RadiusOf(img), false);
             lip.transform.SetSiblingIndex(transform.GetSiblingIndex());
             lipRt = lip.rectTransform;
         }
@@ -54,6 +54,7 @@ public class UIPop : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, I
             lipRt.pivot = rt.pivot;
             lipRt.sizeDelta = rt.sizeDelta;
             lipRt.localScale = rt.localScale;
+            lipRt.localRotation = rt.localRotation;
             lipRt.anchoredPosition = basePos - new Vector2(0f, lipDepth);
         }
     }

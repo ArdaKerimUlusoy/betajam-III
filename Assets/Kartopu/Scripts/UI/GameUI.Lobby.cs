@@ -79,6 +79,7 @@ public partial class GameUI
             if (race && IsHost) race.ServerStartRace();
         }, 42f);
         KisUI.Place((RectTransform)startButton.transform, KisUI.BottomRight, 100f, 60f, 380f, 84f);
+        KisUI.SnowCap(startButton, 54f);
         startHint = KisUI.Label(lobbyRoot, "BaslatIpucu", "Host yarışı başlatacak", 26, KisUI.Hex("3F5582"), TextAnchor.MiddleCenter);
         KisUI.Place(startHint.rectTransform, KisUI.BottomRight, 100f, 60f, 380f, 84f);
 

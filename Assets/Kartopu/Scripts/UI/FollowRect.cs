@@ -22,5 +22,6 @@ public class FollowRect : MonoBehaviour
         rt.sizeDelta = target.sizeDelta;
         rt.anchoredPosition = target.anchoredPosition + offset;
         rt.localScale = target.localScale;
+        rt.localRotation = target.localRotation;
     }
 }

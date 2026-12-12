@@ -69,6 +69,14 @@ public class SnowballController : MonoBehaviour
     public float fallResetY = -40f;
     [Range(0f, 1f)] public float fallShrink = 0.2f;
 
+    [Header("Çarpma (duvar, engel, başka top...)")]
+    [Tooltip("Bu hızın (m/s) üstündeki çarpmalar topu küçültür; çevresinden kar parçaları kopar.")]
+    public float impactMinSpeed = 3.5f;
+    [Tooltip("Çarpma başına küçülme: hafif çarpmada en az, çok sert çarpmada en çok.")]
+    [Range(0f, 0.3f)] public float impactShrinkMin = 0.035f;
+    [Range(0f, 0.3f)] public float impactShrinkMax = 0.12f;
+    float lastImpactTime = -10f;
+
     [Header("Boyuta göre çarpanlar (yatay eksen = çap)")]
     // Büyük top yavaş hissettirmesin: azami hızı korur (hatta momentumla biraz artar),
     // ağırlığı ivme ve dönüşte hissedilir.
@@ -334,8 +342,26 @@ public class SnowballController : MonoBehaviour
     void OnCollisionEnter(Collision collision)
     {
         if (IsRemote) return;
+        float before = TargetSize;
         var obstacle = collision.collider.GetComponentInParent<Obstacle>();
         if (obstacle) obstacle.HandleHit(this);
+        if (TargetSize < before - 0.0001f) { lastImpactTime = Time.time; return; } // engel zaten küçülttü
+        ImpactShrink(collision);
+    }
+
+    /// <summary>
+    /// Her sert çarpmada top biraz küçülür (duvar, ezilen engel, başka top, rampa kenarı...).
+    /// Küçülme ağdan herkese gider; SnowballFX küçülmeyi görünce çevresinden kar parçaları fırlatır.
+    /// </summary>
+    void ImpactShrink(Collision collision)
+    {
+        if (Time.time - lastImpactTime < 0.35f || collision.contactCount == 0) return;
+        Vector3 n = collision.GetContact(0).normal;
+        if (n.y > 0.65f) return;                         // yere iniş: çarpma sayılmaz
+        float impact = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, n));
+        if (impact < impactMinSpeed) return;
+        lastImpactTime = Time.time;
+        Shrink(Mathf.Lerp(impactShrinkMin, impactShrinkMax, Mathf.InverseLerp(impactMinSpeed, 22f, impact)));
     }
 
     /// <summary>Düşünce: başlangıca dön, boyutun bir kısmını kaybet.</summary>

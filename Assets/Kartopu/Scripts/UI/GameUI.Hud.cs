@@ -121,7 +121,7 @@ public partial class GameUI
         // ---- Alt orta: buff yuvası
         var bp = HudPanel("Buff", KisUI.BottomCenter, 0f, 44f, 460f, 128f, 64f);
         buffPill = (RectTransform)bp;
-        buffRing = KisUI.Disc(bp, "Halka", KisUI.Hex("F28C28"));
+        buffRing = KisUI.Disc(bp, "Halka", KisUI.Hex("F28C28"), true);
         KisUI.Place(buffRing.rectTransform, KisUI.TopLeft, 16f, 16f, 96f, 96f);
         buffIcon = KisUI.Disc(buffRing.transform, "Ic", KisUI.Hex("FFE3C7"));
         KisUI.Stretch(buffIcon.rectTransform, 6f);
@@ -133,7 +133,7 @@ public partial class GameUI
         KisUI.Place(buffHint.rectTransform, KisUI.TopLeft, 136f, 70f, 310f, 34f);
 
         // ---- Sol alt: kar at + telefon
-        var throwBg = KisUI.Disc(hudRoot, "KarAt", KisUI.A(KisUI.Snow, 0.92f));
+        var throwBg = KisUI.Disc(hudRoot, "KarAt", KisUI.A(KisUI.Snow, 0.92f), true);
         KisUI.Place(throwBg.rectTransform, KisUI.BottomLeft, 40f, 44f, 128f, 128f);
         var ringBg = KisUI.Node(throwBg.transform, "Halka");
         KisUI.Stretch(ringBg, 6f);

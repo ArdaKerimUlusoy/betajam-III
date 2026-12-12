@@ -106,6 +106,7 @@ public partial class GameUI
             if (race && IsHost) race.ServerStartRace();
         }, 38f);
         KisUI.Place((RectTransform)againButton.transform, KisUI.BottomRight, 350f, 110f, 250f, 76f);
+        KisUI.SnowCap(againButton, 48f);
         lobbyButton = KisUI.Button(resultsRoot, "Lobi", "Lobiye dön", 30, KisUI.Snow, KisUI.IceShadow, KisUI.Navy, () =>
         {
             var race = RaceManager.Instance;
