@@ -37,6 +37,21 @@ public class TrackPath : MonoBehaviour
 
     public float Length => points.Length > 1 ? (points.Length - 1) * step : 0f;
 
+    float lowestY = float.NaN;
+    /// <summary>Pistin en alçak noktası (m).</summary>
+    public float LowestY
+    {
+        get
+        {
+            if (float.IsNaN(lowestY))
+            {
+                lowestY = points.Length > 0 ? float.MaxValue : 0f;
+                foreach (var p in points) lowestY = Mathf.Min(lowestY, p.y);
+            }
+            return lowestY;
+        }
+    }
+
     void OnEnable() => Instance = this;
     void OnDisable() { if (Instance == this) Instance = null; }
 

@@ -113,13 +113,97 @@ public class Obstacle : MonoBehaviour
         SnowPuff.Spawn(ball.transform.position, ball.Radius * 1.6f);
         if (type == ObstacleType.BuzDuvar)
         {
-            // Küçük top buzdan geri seker
-            Vector3 away = ball.transform.position - transform.position;
-            away.y = 0f;
-            Vector3 n = Vector3.Project(away, transform.forward);
-            if (n.sqrMagnitude < 0.01f) n = -ball.Forward;
-            ball.Kick(n.normalized * 5f + Vector3.up * 1.5f);
+            // Küçük top buzdan sekip en yakın boşluğa (kapıya) doğru kayar; duvarın önünde takılı kalmaz.
+            if (!GuideToGap(ball, true))
+            {
+                Vector3 away = ball.transform.position - transform.position;
+                away.y = 0f;
+                Vector3 n = Vector3.Project(away, transform.forward);
+                if (n.sqrMagnitude < 0.01f) n = -ball.Forward;
+                ball.Kick(n.normalized * 5f + Vector3.up * 1.5f);
+            }
         }
+    }
+
+    // ---------------- Buz duvarı: topu boşluğa yönlendir ----------------
+    // Buz Kalesi'nde her sıra birkaç duvar parçası + aradaki boşluklardan oluşur. Küçük top duvara takılınca
+    // (geri vites yok, yokuş aşağı hep duvara yuvarlanıyor) en yakın boşluğa doğru kaydırılır.
+
+    bool gapsKnown;
+    readonly List<Vector3> gapCenters = new List<Vector3>();
+    readonly Dictionary<SnowballController, float> lastGuide = new Dictionary<SnowballController, float>();
+
+    BoxCollider IceBody()
+    {
+        foreach (var c in GetComponentsInChildren<BoxCollider>(true))
+            if (!c.isTrigger) return c;
+        return null;
+    }
+
+    static bool Ends(Obstacle o, out Vector3 a, out Vector3 b, out Vector3 axis, out Vector3 center)
+    {
+        a = b = axis = center = Vector3.zero;
+        var body = o.IceBody();
+        if (!body) return false;
+        var t = body.transform;
+        axis = t.right; axis.y = 0f; axis.Normalize();
+        center = t.TransformPoint(body.center);
+        float hw = body.size.x * 0.5f * Mathf.Abs(t.lossyScale.x);
+        a = center - axis * hw;
+        b = center + axis * hw;
+        return true;
+    }
+
+    void FindGaps()
+    {
+        gapsKnown = true;
+        gapCenters.Clear();
+        if (!Ends(this, out Vector3 a, out Vector3 b, out Vector3 axis, out Vector3 center)) return;
+        Vector3 fwd = Vector3.Cross(axis, Vector3.up);
+        foreach (var end in new[] { a, b })
+        {
+            float sign = Vector3.Dot(end - center, axis) > 0f ? 1f : -1f;
+            // Aynı sıradaki komşu duvarın bu uca en yakın ucu 3-10 m ötedeyse arası boşluktur.
+            float best = float.MaxValue; Vector3 bestEnd = Vector3.zero;
+            foreach (var o in All)
+            {
+                if (o == this || o.type != ObstacleType.BuzDuvar) continue;
+                if (!Ends(o, out Vector3 oa, out Vector3 ob, out _, out Vector3 oc)) continue;
+                if (Mathf.Abs(Vector3.Dot(oc - center, fwd)) > 2f) continue; // başka sıra
+                foreach (var oe in new[] { oa, ob })
+                {
+                    float along = Vector3.Dot(oe - end, axis) * sign;
+                    if (along > 0.5f && along < 10f && along < best) { best = along; bestEnd = oe; }
+                }
+            }
+            if (best < float.MaxValue) gapCenters.Add((end + bestEnd) * 0.5f);
+        }
+    }
+
+    /// <summary>Topu en yakın boşluğa doğru savur. impact: çarpma anı (her zaman), değilse sadece takılıysa.</summary>
+    public bool GuideToGap(SnowballController ball, bool impact)
+    {
+        if (type != ObstacleType.BuzDuvar || IsBroken || !ball) return false;
+        if (!gapsKnown) FindGaps();
+        if (gapCenters.Count == 0) return false;
+        if (!impact && lastGuide.TryGetValue(ball, out float t) && Time.time - t < 0.35f) return true;
+        lastGuide[ball] = Time.time;
+
+        Vector3 p = ball.transform.position;
+        Vector3 target = gapCenters[0];
+        foreach (var g in gapCenters)
+            if ((g - p).sqrMagnitude < (target - p).sqrMagnitude) target = g;
+
+        Ends(this, out _, out _, out Vector3 axis, out Vector3 center);
+        Vector3 fwd = Vector3.Cross(axis, Vector3.up);
+        // Top duvarın hangi tarafında? (genelde yokuş yukarı tarafı) — boşluktan geçince ileri doğru devam etsin
+        float side = Vector3.Dot(p - center, fwd) < 0f ? 1f : -1f;
+        Vector3 lateral = Vector3.Project(target - p, axis);
+        float dist = lateral.magnitude;
+        Vector3 dir = dist > 0.6f ? lateral.normalized + fwd * side * 0.35f : fwd * side;
+        float speed = Mathf.Clamp(dist * 1.2f + 4f, 5f, 9f);
+        ball.Deflect(dir, Mathf.Max(speed, ball.Speed * 0.6f));
+        return true;
     }
 
     public void Break()

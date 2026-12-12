@@ -203,6 +203,7 @@ public class SnowballController : MonoBehaviour
     float steer, throttle;             // yumuşatılmış
     Vector3 groundNormal = Vector3.up;
     Vector3 spawnPosition;
+    float airTime;
     float spawnHeading;
     float wobbleSeed;
     readonly HashSet<SnowPile> piles = new HashSet<SnowPile>();
@@ -283,6 +284,13 @@ public class SnowballController : MonoBehaviour
 
         var path = TrackPath.Instance;
         bool fell = path ? path.IsFallen(rb.position, ref pathHint) : rb.position.y < fallResetY;
+        // Güvenlik ağı: uzun süre havada ve hızla düşüyorsa (pistin dışına uçtu) ya da pistin en alt
+        // noktasının çok altına indiyse yine düşmüş say. Eskiden bazı yerlerde top sonsuza kadar düşüyordu.
+        airTime = IsGrounded ? 0f : airTime + dt;
+        if (!fell && airTime > 3f && Velocity.y < -12f) fell = true;
+        if (!fell && path && rb.position.y < path.LowestY - 25f) fell = true;
+        if (!fell && rb.position.y < -500f) fell = true;
+        if (fell) airTime = 0f;
         if (fell)
         {
             if (!Predicted) RespawnAfterFall(); // tahminde düşüşü sunucu karar verir (ışınlamayı uzlaştırma yakalar)
@@ -435,6 +443,16 @@ public class SnowballController : MonoBehaviour
         if (obstacle) obstacle.HandleHit(this);
         if (TargetSize < before - 0.0001f) { lastImpactTime = Time.time; return; } // engel zaten küçülttü
         ImpactShrink(collision);
+    }
+
+    // Buz duvarına yaslanıp takıldıysa en yakın boşluğa doğru kaydır (yokuş aşağı hep duvara yuvarlanıyordu).
+    void OnCollisionStay(Collision collision)
+    {
+        if (Held || Consumed || autopilot) return;
+        if (IsRemote) return; // karar sunucuda (tahmindeki istemci düzeltmeyle yakalar)
+        if (Speed > 4f) return; // hâlâ hareket ediyor: takılmamış
+        var obstacle = collision.collider.GetComponentInParent<Obstacle>();
+        if (obstacle && obstacle.type == ObstacleType.BuzDuvar) obstacle.GuideToGap(this, false);
     }
 
     /// <summary>

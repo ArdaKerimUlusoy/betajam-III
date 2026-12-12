@@ -21,7 +21,7 @@ public partial class GameUI : MonoBehaviour
     /// <summary>F1 ile açılan eski test göstergesi.</summary>
     public static bool ShowDebug;
 
-    enum View { None, Menu, Lobby, LobbyCompact, Hud, Results }
+    enum View { None, Menu, Lobby, LobbyCompact, Hud, Results, Finale }
 
     RectTransform canvasRt;
     RectTransform menuRoot, lobbyRoot, compactRoot, hudRoot, resultsRoot, modalRoot, toastRoot, fadeRoot;
@@ -192,6 +192,12 @@ public partial class GameUI : MonoBehaviour
         }
         if (!online) { lobbyCollapsed = false; lastState = RaceState.Lobi; }
 
+        // Son sinematik (Kardan Dayı) oynarken arayüz gizli; bitince liderlik tablosu gelir.
+        if (DayiFinale.Playing)
+        {
+            if (race && race.IsSpawned && race.State == RaceState.Bitti) want = View.Finale;
+            else DayiFinale.Stop(); // host lobiye döndürdü / bağlantı koptu
+        }
         if (want != view) SwitchTo(want);
 
         switch (view)
@@ -224,7 +230,7 @@ public partial class GameUI : MonoBehaviour
         var music = MusicPlayer.Instance;
         if (music)
             music.Play(view == View.Results ? MusicPlayer.Track.Podyum
-                     : view == View.Hud ? MusicPlayer.Track.Yaris
+                     : view == View.Hud || view == View.Finale ? MusicPlayer.Track.Yaris
                      : MusicPlayer.Track.Menu);
     }
 
@@ -248,6 +254,8 @@ public partial class GameUI : MonoBehaviour
 
     void OnRaceStateChanged(RaceState from, RaceState to)
     {
+        // Köy yıkımından sonra: Kardan Dayı sinematiği, ardından liderlik tablosu
+        if (to == RaceState.Bitti && from == RaceState.Yaris) DayiFinale.Play();
         if (to == RaceState.GeriSayim)
         {
             // Yarış başı kamera turu
