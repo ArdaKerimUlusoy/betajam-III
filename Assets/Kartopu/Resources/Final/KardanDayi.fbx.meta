@@ -1,2 +1,6 @@
 fileFormatVersion: 2
 guid: 0aae59bc4f0b76a4f8f01fb7c62f461e
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    isReadable: 1

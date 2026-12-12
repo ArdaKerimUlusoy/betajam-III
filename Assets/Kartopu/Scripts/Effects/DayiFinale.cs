@@ -98,6 +98,7 @@ public class DayiFinale : MonoBehaviour
         legRestRot = leg.rotation;
         legLength = Mathf.Max(1f, knee.y - GetBounds(leg).min.y);
         legAxis = Vector3.Cross(-up, face).normalized; // bu eksende +açı ayağı öne/yukarı kaldırır
+        Decorate(body);   // yüz, atkı, şapka, düğmeler (model tek renk geliyor)
 
         BuildCamera();
         BuildOverlay();
@@ -136,6 +137,217 @@ public class DayiFinale : MonoBehaviour
             r.sharedMaterials = arr;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
         }
+    }
+
+    // ---------------- Renkler: göz, burun, ağız, atkı, şapka, düğme ----------------
+    // Model tek parça kar beyazı (renk dokusu yok); yüzü ve aksesuarları çalışma anında ekliyoruz.
+
+    Material Paint(Color c, float smooth, float glow = 0f)
+    {
+        var lit = Shader.Find("Universal Render Pipeline/Lit");
+        if (!lit) lit = Shader.Find("Standard");
+        var m = new Material(lit);
+        m.color = c;
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+        if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);   // koni gibi elle yapılan parçalar iki yüzden görünsün
+        if (glow > 0f && m.HasProperty("_EmissionColor"))
+        {
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", c * glow);
+        }
+        return m;
+    }
+
+    readonly System.Collections.Generic.List<Vector3> bodyVerts = new System.Collections.Generic.List<Vector3>();
+
+    /// <summary>Gövdenin (dünya) köşe noktaları; mesh okunamıyorsa boş kalır, sınır kutusuyla tahmin edilir.</summary>
+    void CollectVerts(Transform body)
+    {
+        bodyVerts.Clear();
+        foreach (var mf in body.GetComponentsInChildren<MeshFilter>(true))
+        {
+            var mesh = mf.sharedMesh;
+            if (!mesh || !mesh.isReadable) continue;
+            var m = mf.transform.localToWorldMatrix;
+            foreach (var v in mesh.vertices) bodyVerts.Add(m.MultiplyPoint3x4(v));
+        }
+    }
+
+    /// <summary>Verilen yükseklikte gövdenin yüze dönük (face yönündeki) yüzeyine uzaklık.</summary>
+    float FrontAt(float y, Vector3 c, float band, float fallback)
+    {
+        float best = float.NegativeInfinity;
+        foreach (var v in bodyVerts)
+            if (Mathf.Abs(v.y - y) < band) best = Mathf.Max(best, Vector3.Dot(v - c, face));
+        return float.IsNegativeInfinity(best) ? fallback : best;
+    }
+
+    void Decorate(Transform body)
+    {
+        CollectVerts(body);
+        var bb = GetBounds(body);
+        float bodyH = bb.size.y;
+        Vector3 c = new Vector3(bb.center.x, 0f, bb.center.z);
+        float frontFallback = Mathf.Abs(Vector3.Dot(bb.extents, new Vector3(Mathf.Abs(face.x), 0f, Mathf.Abs(face.z))));
+
+        // Kafa: en üstteki kesitler. Genişlik artıp sonra daralınca (boyun) kafanın en geniş yeri bulunmuş olur.
+        float R = Mathf.Min(bodyH * 0.2f, Mathf.Min(bb.size.x, bb.size.z) * 0.42f);
+        float headY = bb.max.y - R;
+        if (bodyVerts.Count > 50)
+        {
+            const int slices = 30;
+            float span = bodyH * 0.55f, prev = 0f, peak = 0f, peakY = headY;
+            Vector3 top = Vector3.zero; int tn = 0;
+            foreach (var v in bodyVerts) if (v.y > bb.max.y - bodyH * 0.06f) { top += v; tn++; }
+            if (tn > 0) { top /= tn; c = new Vector3(top.x, 0f, top.z); }
+            for (int s = 1; s <= slices; s++)
+            {
+                float y = bb.max.y - span * s / slices;
+                float r = 0f;
+                foreach (var v in bodyVerts)
+                    if (Mathf.Abs(v.y - y) < span / slices)
+                        r = Mathf.Max(r, new Vector2(v.x - c.x, v.z - c.z).magnitude);
+                if (r > peak) { peak = r; peakY = y; }
+                if (peak > 0f && r < peak * 0.85f && s > 3) break;   // boyun: daralma başladı
+                prev = r;
+            }
+            if (peak > 0.01f) { R = peak; headY = peakY; }
+        }
+
+        Vector3 side = Vector3.Cross(Vector3.up, face).normalized;
+        Vector3 headC = new Vector3(c.x, headY, c.z);
+        float front = FrontAt(headY, c, R * 0.15f, R);
+
+        var coal = Paint(new Color(0.06f, 0.06f, 0.08f), 0.65f);
+        var carrot = Paint(new Color(1f, 0.45f, 0.08f), 0.35f, 0.25f);
+        var scarfRed = Paint(new Color(0.85f, 0.08f, 0.12f), 0.3f);
+        var scarfGreen = Paint(new Color(0.1f, 0.55f, 0.25f), 0.3f);
+        var hatBlack = Paint(new Color(0.08f, 0.07f, 0.1f), 0.45f);
+        var gold = Paint(new Color(1f, 0.78f, 0.25f), 0.7f, 0.4f);
+        var cheek = Paint(new Color(1f, 0.55f, 0.6f), 0.2f);
+        var holly = Paint(new Color(0.12f, 0.5f, 0.2f), 0.5f);
+
+        var root = new GameObject("DayiRenkleri").transform;
+        root.SetParent(body, true);
+
+        Vector3 OnFace(float up, float across, float inset = 0.04f)
+        {
+            float y = headY + up * R;
+            float f = FrontAt(y, c, R * 0.12f, front * Mathf.Sqrt(Mathf.Max(0.05f, 1f - up * up - across * across)));
+            float a = across * R;
+            float depth = Mathf.Sqrt(Mathf.Max(0f, f * f - a * a));
+            return new Vector3(c.x, y, c.z) + face * (depth - inset * R) + side * a;
+        }
+
+        // Gözler (kömür) + parıltı
+        foreach (float sx in new[] { -0.36f, 0.36f })
+        {
+            Vector3 p = OnFace(0.22f, sx);
+            Part(root, PrimitiveType.Sphere, coal, p, Quaternion.LookRotation(face), new Vector3(0.24f, 0.28f, 0.14f) * R);
+            Part(root, PrimitiveType.Sphere, Paint(Color.white, 0.9f, 0.6f),
+                 p + face * 0.07f * R + Vector3.up * 0.06f * R + side * 0.04f * R, Quaternion.identity, Vector3.one * 0.07f * R);
+            // Kaş: kızgın, içe doğru eğik
+            Part(root, PrimitiveType.Cube, coal, p + Vector3.up * 0.2f * R,
+                 Quaternion.LookRotation(face) * Quaternion.Euler(0f, 0f, sx > 0 ? 18f : -18f), new Vector3(0.3f, 0.06f, 0.08f) * R);
+        }
+        // Yanaklar
+        foreach (float sx in new[] { -0.55f, 0.55f })
+            Part(root, PrimitiveType.Sphere, cheek, OnFace(-0.08f, sx, 0.06f), Quaternion.LookRotation(face), new Vector3(0.22f, 0.14f, 0.05f) * R);
+
+        // Havuç burun
+        Vector3 noseBase = OnFace(0.0f, 0f, 0.1f);
+        var nose = new GameObject("Burun");
+        nose.transform.SetParent(root, false);
+        nose.transform.position = noseBase;
+        nose.transform.rotation = Quaternion.LookRotation(face + Vector3.down * 0.08f);
+        nose.AddComponent<MeshFilter>().sharedMesh = Cone(0.15f * R, 1.0f * R, 10);
+        nose.AddComponent<MeshRenderer>().sharedMaterial = carrot;
+
+        // Gülümseme: kömür taneleri
+        for (int k = 0; k < 7; k++)
+        {
+            float u = (k / 6f - 0.5f) * 1.1f;
+            Part(root, PrimitiveType.Sphere, coal, OnFace(-0.32f + u * u * 0.32f, u * 0.75f), Quaternion.identity, Vector3.one * 0.1f * R);
+        }
+
+        // Şapka: geniş kenarlı silindir şapka, kırmızı bant, çoban püskülü
+        float hatY = headY + R * 0.82f;
+        Quaternion tilt = Quaternion.AngleAxis(-10f, face) * Quaternion.AngleAxis(-6f, side);
+        Vector3 hatBase = headC + Vector3.up * (hatY - headY) - face * 0.05f * R;
+        Part(root, PrimitiveType.Cylinder, hatBlack, hatBase, tilt, new Vector3(1.6f, 0.05f, 1.6f) * R);
+        Part(root, PrimitiveType.Cylinder, hatBlack, hatBase + tilt * Vector3.up * 0.55f * R, tilt, new Vector3(1.05f, 0.55f, 1.05f) * R);
+        Part(root, PrimitiveType.Cylinder, scarfRed, hatBase + tilt * Vector3.up * 0.2f * R, tilt, new Vector3(1.08f, 0.1f, 1.08f) * R);
+        Vector3 hollyAt = hatBase + tilt * (Vector3.up * 0.22f * R + face * 0.52f * R + side * 0.25f * R);
+        Part(root, PrimitiveType.Sphere, holly, hollyAt + side * 0.12f * R, tilt, new Vector3(0.24f, 0.06f, 0.12f) * R);
+        Part(root, PrimitiveType.Sphere, holly, hollyAt - side * 0.12f * R, tilt, new Vector3(0.24f, 0.06f, 0.12f) * R);
+        for (int k = 0; k < 3; k++)
+            Part(root, PrimitiveType.Sphere, Paint(new Color(0.95f, 0.1f, 0.12f), 0.8f, 0.5f),
+                 hollyAt + face * 0.05f * R + Quaternion.AngleAxis(k * 120f, face) * Vector3.up * 0.06f * R, Quaternion.identity, Vector3.one * 0.08f * R);
+
+        // Atkı: boynun etrafında kırmızı-yeşil çizgili halka + sarkan uç
+        float neckY = headY - R * 0.95f;
+        float neckR = Mathf.Max(R * 0.75f, FrontAt(neckY, c, R * 0.12f, R * 0.85f));
+        for (int k = 0; k < 3; k++)
+            Part(root, PrimitiveType.Cylinder, k == 1 ? scarfGreen : scarfRed,
+                 new Vector3(c.x, neckY + (k - 1) * 0.11f * R, c.z), Quaternion.identity, new Vector3(2.12f * neckR, 0.055f * R, 2.12f * neckR));
+        Vector3 tail = new Vector3(c.x, neckY, c.z) + face * neckR * 0.95f + side * neckR * 0.45f;
+        for (int k = 0; k < 4; k++)
+            Part(root, PrimitiveType.Cube, k % 2 == 0 ? scarfRed : scarfGreen,
+                 tail + Vector3.down * (0.2f + k * 0.26f) * R + face * 0.04f * k * R,
+                 Quaternion.LookRotation(face) * Quaternion.Euler(-8f, 0f, 6f), new Vector3(0.38f, 0.26f, 0.08f) * R);
+        // Atkı püskülü
+        Part(root, PrimitiveType.Cube, Paint(new Color(1f, 0.9f, 0.4f), 0.3f),
+             tail + Vector3.down * 1.18f * R + face * 0.14f * R, Quaternion.LookRotation(face), new Vector3(0.38f, 0.1f, 0.06f) * R);
+
+        // Düğmeler: göğüste kömür (sarı parlak kenarlı)
+        for (int k = 0; k < 3; k++)
+        {
+            float y = neckY - R * (0.7f + k * 0.65f);
+            if (y < bb.min.y + bodyH * 0.12f) break;
+            float f = FrontAt(y, c, R * 0.15f, frontFallback);
+            Vector3 p = new Vector3(c.x, y, c.z) + face * (f - 0.02f * R);
+            Part(root, PrimitiveType.Sphere, coal, p, Quaternion.LookRotation(face), new Vector3(0.24f, 0.24f, 0.12f) * R);
+            Part(root, PrimitiveType.Cylinder, gold, p - face * 0.02f * R, Quaternion.LookRotation(face) * Quaternion.Euler(90f, 0f, 0f), new Vector3(0.3f, 0.02f, 0.3f) * R);
+        }
+    }
+
+    static void Part(Transform parent, PrimitiveType type, Material mat, Vector3 pos, Quaternion rot, Vector3 scale)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        var col = go.GetComponent<Collider>();
+        if (col) Destroy(col);
+        go.transform.SetParent(parent, true);
+        go.transform.SetPositionAndRotation(pos, rot);
+        Vector3 ps = parent.lossyScale;
+        go.transform.localScale = new Vector3(scale.x / Mathf.Max(1e-4f, ps.x), scale.y / Mathf.Max(1e-4f, ps.y), scale.z / Mathf.Max(1e-4f, ps.z));
+        var r = go.GetComponent<MeshRenderer>();
+        r.sharedMaterial = mat;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+    }
+
+    /// <summary>Ucu +Z'ye bakan koni (havuç burun).</summary>
+    static Mesh Cone(float radius, float length, int sides)
+    {
+        var verts = new Vector3[sides + 2];
+        var tris = new int[sides * 6];
+        for (int i = 0; i < sides; i++)
+        {
+            float a = i * Mathf.PI * 2f / sides;
+            verts[i] = new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, 0f);
+        }
+        verts[sides] = new Vector3(0f, 0f, length);
+        verts[sides + 1] = Vector3.zero;
+        for (int i = 0; i < sides; i++)
+        {
+            int n = (i + 1) % sides;
+            tris[i * 6] = i; tris[i * 6 + 1] = n; tris[i * 6 + 2] = sides;
+            tris[i * 6 + 3] = n; tris[i * 6 + 4] = i; tris[i * 6 + 5] = sides + 1;
+        }
+        var m = new Mesh { name = "HavucBurun", vertices = verts, triangles = tris };
+        m.RecalculateNormals();
+        m.RecalculateBounds();
+        return m;
     }
 
     static Vector3 RaceForward()

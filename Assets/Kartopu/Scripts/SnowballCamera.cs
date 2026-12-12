@@ -138,13 +138,29 @@ public class SnowballCamera : MonoBehaviour
         }
     }
 
+    [Tooltip("Kamera topun baktığı yön ile gerçekten gittiği yön arasında bu oranda gidiş yönünü izler (1 = sadece gidiş). " +
+             "Direksiyon (özellikle telefon eğimi) kamerayı değil topu döndürsün diye.")]
+    [Range(0f, 1f)] public float velocityFollow = 0.6f;
+
+    /// <summary>Kameranın arkasına geçtiği yön: topun gidişi ağırlıklı (direksiyon kamerayı savurmaz).</summary>
+    Vector3 CamForward()
+    {
+        Vector3 f = target.Forward;
+        Vector3 v = target.CurrentVelocity;
+        v.y = 0f;
+        float sp = v.magnitude;
+        if (sp < 2f) return f;
+        float w = velocityFollow * Mathf.InverseLerp(2f, 6f, sp);
+        return Vector3.Slerp(f, v / sp, w);
+    }
+
     void LateUpdate()
     {
         if (!target) return;
         float dt = Time.deltaTime;
         if (introActive) { UpdateIntro(dt); return; }
 
-        smoothedForward = Vector3.Slerp(smoothedForward, target.Forward, 1f - Mathf.Exp(-rotationSharpness * dt));
+        smoothedForward = Vector3.Slerp(smoothedForward, CamForward(), 1f - Mathf.Exp(-rotationSharpness * dt));
         smoothPosition = Vector3.Lerp(smoothPosition, DesiredPosition(), 1f - Mathf.Exp(-positionSharpness * dt));
         transform.position = smoothPosition;
         LookAtTarget();

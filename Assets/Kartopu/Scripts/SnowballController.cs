@@ -126,6 +126,11 @@ public class SnowballController : MonoBehaviour
     // Oyun kararları (buff, yutma, puan) sunucuda kalır: LogicAuthority.
     /// <summary>Oyun kararları (buff verme, yutma, köy puanı) bu kopyada mı veriliyor? (online: sunucu)</summary>
     [NonSerialized] public bool LogicAuthority = true;
+    /// <summary>
+    /// Online, sahip yetkisi açık: bu top sahibinin bilgisayarında sürülüyor ve sunucu sadece takip ediyor.
+    /// Düşünce geri dönüşü de burada yapılmalı (sunucudaki takipçi kopya düşüşe karar vermez).
+    /// </summary>
+    [NonSerialized] public bool OwnerDriven;
     /// <summary>Sunucuda, başka oyuncunun topunu takip eden kopya mı?</summary>
     [NonSerialized] public bool ServerFollower;
     /// <summary>Takipçi kopyada çağrılan etki (itiş, yavaşlama, boy) topun sahibine iletilir: tür, vektör, sayı.</summary>
@@ -293,7 +298,9 @@ public class SnowballController : MonoBehaviour
         if (fell) airTime = 0f;
         if (fell)
         {
-            if (!Predicted) RespawnAfterFall(); // tahminde düşüşü sunucu karar verir (ışınlamayı uzlaştırma yakalar)
+            // Tahminde (eski sunucu yetkili mod) düşüşe sunucu karar verir, ışınlamayı uzlaştırma yakalar.
+            // Sahip yetkisinde ise sunucu sadece takip eder: geri dönüşü sahip kendisi yapar (yoksa top sonsuza düşer).
+            if (!Predicted || OwnerDriven) RespawnAfterFall();
             return;
         }
 
@@ -310,7 +317,9 @@ public class SnowballController : MonoBehaviour
             wobble = (Mathf.PerlinNoise(Time.time * 1.3f, wobbleSeed) - 0.5f) * 2f * smallWobble;
         float headingDelta = (steer * turnSpeed * steerMul + wobble) * dt;
         if (autopilot) headingDelta = Mathf.DeltaAngle(heading, autopilotYaw) * Mathf.Min(1f, 3f * dt); // dümdüz
+        else if (!IsGrounded) headingDelta *= 0.2f;   // havada dümen neredeyse yok (top dönmeden yön dönmesin)
         heading += headingDelta;
+        if (!autopilot) KeepHeadingOnBall(path);
 
         // --- Hız ---
         Vector3 v = Velocity;
@@ -468,6 +477,34 @@ public class SnowballController : MonoBehaviour
         if (impact < impactMinSpeed) return;
         lastImpactTime = Time.time;
         Shrink(Mathf.Lerp(impactShrinkMin, impactShrinkMax, Mathf.InverseLerp(impactMinSpeed, 22f, impact)));
+    }
+
+    [Tooltip("Topun baktığı yön gerçek gidişinden en fazla bu kadar (derece) kopabilir. Kamera bu yöne bakar.")]
+    public float maxHeadingSlip = 35f;
+    [Tooltip("Parkurda topun yönü pistin yönünden en fazla bu kadar (derece) sapabilir (ters dönüp kamerayı çevirmesin).")]
+    public float maxTrackAngle = 80f;
+
+    /// <summary>
+    /// Direksiyon topu yönetir, kamerayı değil: topun yönü (kamera bunu takip eder) topun gerçek gidişinden
+    /// fazla kopmaz ve pistte geriye dönmez. Telefon eğimi sürekli küçük bir direksiyon yollar; eskiden top
+    /// havadayken / buzda kayarken yön dönmeye devam ediyor, top düz giderken kamera kendi kendine dönüyordu.
+    /// </summary>
+    void KeepHeadingOnBall(TrackPath path)
+    {
+        Vector3 v = Velocity;
+        v.y = 0f;
+        if (v.sqrMagnitude > 9f)
+        {
+            float velYaw = Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg;
+            float d = Mathf.DeltaAngle(velYaw, heading);
+            if (Mathf.Abs(d) > maxHeadingSlip) heading = velYaw + Mathf.Sign(d) * maxHeadingSlip;
+        }
+        if (path && path.yaws.Length > 0 && !path.IsFallen(rb.position, ref pathHint))
+        {
+            float trackYaw = path.YawAt(rb.position, ref pathHint);
+            float d = Mathf.DeltaAngle(trackYaw, heading);
+            if (Mathf.Abs(d) > maxTrackAngle) heading = trackYaw + Mathf.Sign(d) * maxTrackAngle;
+        }
     }
 
     /// <summary>Düşünce: başlangıca dön, boyutun bir kısmını kaybet.</summary>

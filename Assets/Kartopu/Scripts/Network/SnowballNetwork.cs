@@ -370,6 +370,7 @@ public class SnowballNetwork : NetworkBehaviour
         predictedTransform.SuspendApply = on;   // ağdan gelen konumu bu makinede uygulama
         if (on) ball.SetRemote(false);          // kendi topum: engel, slalom, büyüme... hepsi burada, anında
         ball.SetPredicted(on);
+        ball.OwnerDriven = on && ownerAuthority;   // sahip yetkisi: düşünce geri dönüşü sahip yapar
         if (!on) ball.SetRemote(true);          // yutuldum / eridim: konumu sunucu verir
         if (on)
         {
