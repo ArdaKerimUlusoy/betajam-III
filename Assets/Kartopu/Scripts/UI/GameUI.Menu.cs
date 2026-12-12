@@ -86,6 +86,51 @@ public partial class GameUI
             ipInfo.text = "Bu bilgisayarın IP'si: " + (launcher.LocalIp.Length > 0 ? launcher.LocalIp : "bulunamadı") +
                           "   •   port " + launcher.PortText;
         if (fullscreenText) fullscreenText.text = Screen.fullScreen ? "Pencereye geç" : "Tam ekran";
+        if (resolutionText && settingsPanel.gameObject.activeSelf)
+            resolutionText.text = "Çözünürlük: " + Screen.width + " × " + Screen.height;
+    }
+
+    // ---------------- Çözünürlük ----------------
+    Text resolutionText;
+    const string ResKey = "kartopu_cozunurluk";
+
+    /// <summary>Ekranın desteklediği çözünürlükler (yineleme yok, küçükten büyüğe).</summary>
+    static System.Collections.Generic.List<Vector2Int> Resolutions()
+    {
+        var list = new System.Collections.Generic.List<Vector2Int>();
+        foreach (var r in Screen.resolutions)
+        {
+            var v = new Vector2Int(r.width, r.height);
+            if (v.x >= 800 && !list.Contains(v)) list.Add(v);
+        }
+        if (list.Count == 0) list.Add(new Vector2Int(Screen.width, Screen.height));
+        list.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+        return list;
+    }
+
+    void StepResolution(int dir)
+    {
+        var list = Resolutions();
+        int cur = list.IndexOf(new Vector2Int(Screen.width, Screen.height));
+        if (cur < 0)
+        {   // mevcut boyut listede yoksa en yakınından başla
+            cur = 0;
+            for (int i = 0; i < list.Count; i++) if (list[i].x <= Screen.width) cur = i;
+        }
+        var next = list[Mathf.Clamp(cur + dir, 0, list.Count - 1)];
+        Screen.SetResolution(next.x, next.y, Screen.fullScreenMode);
+        PlayerPrefs.SetString(ResKey, next.x + "x" + next.y);
+        PlayerPrefs.Save();
+        if (resolutionText) resolutionText.text = "Çözünürlük: " + next.x + " × " + next.y;
+    }
+
+    void LoadResolution()
+    {
+        string s = PlayerPrefs.GetString(ResKey, "");
+        var parts = s.Split('x');
+        if (parts.Length == 2 && int.TryParse(parts[0], out int w) && int.TryParse(parts[1], out int h) &&
+            w >= 800 && h >= 600 && (w != Screen.width || h != Screen.height) && !Application.isEditor)
+            Screen.SetResolution(w, h, Screen.fullScreenMode);
     }
 
     void OnHostClicked()
@@ -145,6 +190,19 @@ public partial class GameUI
                               () => Screen.fullScreen = !Screen.fullScreen, 34f);
         KisUI.Place((RectTransform)fs.transform, KisUI.TopLeft, 60f, y, 300f, 68f);
         fullscreenText = KisUI.ButtonText(fs);
+
+        // Çözünürlük: ◀ 1920 × 1080 ▶
+        var resPrev = KisUI.Button(settingsPanel, "CozunurlukGeri", "◀", 30, KisUI.Snow, KisUI.IceShadow, KisUI.Navy,
+                                   () => StepResolution(-1), 30f);
+        KisUI.Place((RectTransform)resPrev.transform, KisUI.TopLeft, 390f, y, 72f, 68f);
+        var resBg = KisUI.Panel(settingsPanel, "Cozunurluk", KisUI.Hex("E3ECF8"), 30f);
+        KisUI.Place(resBg.rectTransform, KisUI.TopLeft, 474f, y, 362f, 68f);
+        resolutionText = KisUI.Label(resBg.transform, "Yazi", "", 28, KisUI.Navy, TextAnchor.MiddleCenter);
+        KisUI.Stretch(resolutionText.rectTransform);
+        var resNext = KisUI.Button(settingsPanel, "CozunurlukIleri", "▶", 30, KisUI.Snow, KisUI.IceShadow, KisUI.Navy,
+                                   () => StepResolution(+1), 30f);
+        KisUI.Place((RectTransform)resNext.transform, KisUI.TopLeft, 848f, y, 72f, 68f);
+        LoadResolution();
 
         y += 120f;
         var ipTitle = KisUI.Label(settingsPanel, "IPBaslik", "Aynı ağda IP ile oyna (yedek yol)", 30, KisUI.Navy, TextAnchor.MiddleLeft);

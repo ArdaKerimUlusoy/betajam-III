@@ -246,7 +246,7 @@ public class SnowballController : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (IsRemote || Consumed) return;
+        if ((IsRemote && !Predicted) || Consumed) return;
         float dt = Time.fixedDeltaTime;
         if (Held)
         {
@@ -265,7 +265,7 @@ public class SnowballController : MonoBehaviour
         bool fell = path ? path.IsFallen(rb.position, ref pathHint) : rb.position.y < fallResetY;
         if (fell)
         {
-            RespawnAfterFall();
+            if (!Predicted) RespawnAfterFall(); // tahminde düşüşü sunucu karar verir (ışınlamayı uzlaştırma yakalar)
             return;
         }
 
@@ -336,6 +336,9 @@ public class SnowballController : MonoBehaviour
 
         Vector3 planar = Vector3.ProjectOnPlane(Velocity, n);
         Speed = planar.magnitude;
+
+        // Tahmin modunda boyut sunucudan gelir; büyüme/küçülme burada hesaplanmaz.
+        if (Predicted) { UpdateTier(); return; }
 
         // --- Büyüme ---
         if (IsGrounded)
@@ -574,6 +577,60 @@ public class SnowballController : MonoBehaviour
         rb.angularVelocity = Vector3.zero;
         rb.isKinematic = true;
         rb.interpolation = RigidbodyInterpolation.None;
+    }
+
+    // ---------------- İstemci tahmini (kendi topun) ----------------
+    // Host dışındaki oyuncuda kendi topu yerelde de simüle edilir: tuşa basınca top ANINDA tepki verir,
+    // ağ gecikmesini beklemez. Oyun kararları (engel, büyüme, buff, yutma, puan) yine sunucuda kalır;
+    // SnowballNetwork sunucunun konumuyla farkı yumuşakça kapatır, büyük farkta ışınlar.
+
+    /// <summary>Bu makine (istemci) kendi topunu tahminle mi hareket ettiriyor?</summary>
+    public bool Predicted { get; private set; }
+
+    public void SetPredicted(bool on)
+    {
+        Predicted = on;
+        if (!rb) return;
+        if (on)
+        {
+            rb.isKinematic = false;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        }
+        else
+        {
+            if (!rb.isKinematic) Velocity = Vector3.zero;
+            rb.isKinematic = true;
+            rb.interpolation = RigidbodyInterpolation.None;
+        }
+    }
+
+    /// <summary>Tahminde: boyutu sunucudan al (ölçek + kademe).</summary>
+    public void ApplyServerSize(float size)
+    {
+        if (Mathf.Approximately(size, CurrentSize) && Mathf.Approximately(size, TargetSize)) return;
+        CurrentSize = TargetSize = size;
+        ApplyScale();
+        UpdateTier();
+    }
+
+    /// <summary>Tahminde: sunucuyla farkı kapatmak için küçük düzeltme.</summary>
+    public void CorrectPredicted(Vector3 positionDelta, Vector3 targetVelocity, float velocityBlend, float targetHeading, float headingBlend)
+    {
+        if (!Predicted) return;
+        rb.position += positionDelta;
+        if (velocityBlend > 0f) Velocity = Vector3.Lerp(Velocity, targetVelocity, velocityBlend);
+        if (headingBlend > 0f) heading = Mathf.LerpAngle(heading, targetHeading, headingBlend);
+    }
+
+    /// <summary>Tahminde: fark çok büyükse (ışınlanma, düşüş, sıfırlama) doğrudan sunucunun durumuna geç.</summary>
+    public void SnapPredicted(Vector3 position, Vector3 velocity, float targetHeading)
+    {
+        if (!Predicted) return;
+        rb.position = position;
+        transform.position = position;
+        Velocity = velocity;
+        heading = targetHeading;
     }
 
     /// <summary>İstemcide: sunucudan gelen durumu uygula (ölçeği NetworkTransform taşır).</summary>

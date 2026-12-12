@@ -90,7 +90,7 @@ public static partial class PrototypeSceneBuilder
         // ---------- Oyuncu prefab'ı ----------
         var ball = CreateBall(mats, "KartopuOyuncu");
         ball.AddComponent<NetworkObject>();
-        var nt = ball.AddComponent<NetworkTransform>();
+        var nt = ball.AddComponent<PredictedNetworkTransform>(); // istemci kendi topunu tahminle sürebilsin
         nt.AuthorityMode = NetworkTransform.AuthorityModes.Server; // sunucu otoriteli
         nt.SyncRotAngleX = nt.SyncRotAngleY = nt.SyncRotAngleZ = false; // kök hiç dönmüyor
         nt.Interpolate = true;

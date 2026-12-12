@@ -26,6 +26,20 @@ public class SnowballNetwork : NetworkBehaviour
     readonly NetworkVariable<float> size = new NetworkVariable<float>(1f);
     readonly NetworkVariable<float> heading = new NetworkVariable<float>();
     readonly NetworkVariable<float> speed = new NetworkVariable<float>();
+    // İstemci tahmini için sunucunun gerçek konumu/hızı (sahibi kendi tahminini buna göre düzeltir)
+    readonly NetworkVariable<Vector3> srvPos = new NetworkVariable<Vector3>();
+    readonly NetworkVariable<Vector3> srvVel = new NetworkVariable<Vector3>();
+
+    [Header("İstemci tahmini (host dışındaki oyuncular)")]
+    [Tooltip("Kendi topunu yerelde anında hareket ettir; kapalıysa eski usul (her şey sunucudan, gecikmeli).")]
+    public bool clientPrediction = true;
+    [Tooltip("Sunucuyla fark bundan büyükse (m) doğrudan ışınla.")]
+    public float snapDistance = 5f;
+    [Tooltip("Küçük konum farkını kapatma hızı (1/sn).")]
+    public float positionCorrection = 3f;
+
+    PredictedNetworkTransform predictedTransform;
+    bool predicting;
     readonly NetworkVariable<int> slot = new NetworkVariable<int>(-1);
     readonly NetworkVariable<int> villagePoints = new NetworkVariable<int>(0);
     readonly NetworkVariable<byte> heldBuff = new NetworkVariable<byte>(0);
@@ -129,6 +143,7 @@ public class SnowballNetwork : NetworkBehaviour
     {
         ball = GetComponent<SnowballController>();
         netTransform = GetComponent<NetworkTransform>();
+        predictedTransform = netTransform as PredictedNetworkTransform;
         if (netTransform)
         {
             // Konum güncellemeleri güvenilmez kanaldan gitsin: kaybolan bir paket sonrakileri bekletmez
@@ -163,12 +178,14 @@ public class SnowballNetwork : NetworkBehaviour
             buffs.MineRemoved += OnServerMineRemoved;
             buffs.AvalancheLaunched += OnServerAvalanche;
             slot.Value = PlayerSlots.GetSlot(OwnerClientId);
+            srvPos.Value = transform.position;
             ball.SetSpawnPoint(transform.position, transform.eulerAngles.y);
         }
         else
         {
             ball.SetRemote(true);
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            if (IsOwner) SetPredicting(true);
         }
 
         slot.OnValueChanged += OnSlotChanged;
@@ -229,6 +246,8 @@ public class SnowballNetwork : NetworkBehaviour
             if (consumed.Value != ball.Consumed) consumed.Value = ball.Consumed;
             heading.Value = ball.Heading;
             speed.Value = ball.Speed;
+            srvPos.Value = rb.position;
+            srvVel.Value = ball.CurrentVelocity;
             heldBuff.Value = (byte)buffs.Held;
             buffEffects.Value = (byte)buffs.Effects;
             var cap = swallow.Captor ? swallow.Captor.GetComponent<SnowballNetwork>() : null;
@@ -240,10 +259,66 @@ public class SnowballNetwork : NetworkBehaviour
         else
         {
             swallow.ApplyRemote(captorSlot.Value, struggle.Value / 255f);
-            ball.ApplyRemoteState(size.Value, heading.Value, speed.Value);
+            // Yutulmuşken ya da köyde eridiyse tahmini bırak: konumu tamamen sunucu belirlesin.
+            if (IsOwner) SetPredicting(captorSlot.Value < 0 && !consumed.Value);
+            if (predicting) PredictStep();
+            else ball.ApplyRemoteState(size.Value, heading.Value, speed.Value);
             if (ball.Consumed != consumed.Value) ball.SetConsumed(consumed.Value);
             buffs.SetRemoteState((BuffType)heldBuff.Value, (BuffEffect)buffEffects.Value);
         }
+    }
+
+    // ---------------- İstemci tahmini ----------------
+
+    void SetPredicting(bool on)
+    {
+        on &= clientPrediction && predictedTransform != null && IsOwner && !IsServer;
+        if (on == predicting) return;
+        predicting = on;
+        predictedTransform.SuspendApply = on;   // ağdan gelen konumu bu makinede uygulama
+        ball.SetPredicted(on);
+        if (on) ball.SnapPredicted(srvPos.Value, srvVel.Value, heading.Value);
+    }
+
+    /// <summary>Kendi topumu yerelde sür (sunucuyla aynı kurallar), sonra sunucuyla farkı kapat.</summary>
+    void PredictStep()
+    {
+        ball.ApplyServerSize(size.Value);
+
+        var race = RaceManager.Instance;
+        bool canMove = race == null || race.InputAllowed;
+        Vector2 i = canMove ? input.Value : Vector2.zero;
+        bool finished = race && race.State >= RaceState.Yaris && race.HasFinished(slot.Value);
+        if (finished)
+        {
+            float yaw = TrackPath.Instance ? TrackPath.Instance.YawAt(transform.position, ref pathHint) : ball.Heading;
+            ball.SetAutopilot(true, yaw);
+            i = new Vector2(0f, -finishBrake);
+        }
+        else if (ball.Autopilot) ball.SetAutopilot(false, 0f);
+        ball.SetInput(i.x, i.y);
+
+        // Sunucudan gelen konum ~1 gidiş-dönüş eski: hızıyla o kadar ileri taşıyıp karşılaştır.
+        float rtt = 0.1f;
+        try { rtt = NetworkManager.NetworkConfig.NetworkTransport.GetCurrentRtt(NetworkManager.ServerClientId) / 1000f; }
+        catch { /* taşıyıcı RTT veremiyorsa varsayılan */ }
+        rtt = Mathf.Clamp(rtt, 0.02f, 0.4f);
+        Vector3 target = srvPos.Value + srvVel.Value * rtt;
+        Vector3 err = target - rb.position;
+
+        if (err.sqrMagnitude > snapDistance * snapDistance)
+        {
+            ball.SnapPredicted(target, srvVel.Value, heading.Value);   // ışınlanma, düşüş, yarış başı
+            return;
+        }
+
+        float dt = Time.fixedDeltaTime;
+        Vector3 posFix = err.sqrMagnitude > 0.15f * 0.15f ? err * (1f - Mathf.Exp(-positionCorrection * dt)) : Vector3.zero;
+        // Hız: sadece belirgin fark varsa (engel/isabet sunucuda yavaşlattıysa) yaklaştır
+        float velBlend = (srvVel.Value - ball.CurrentVelocity).sqrMagnitude > 2.5f * 2.5f ? 1f - Mathf.Exp(-6f * dt) : 0f;
+        // Yön: sadece çok ayrıldıysa (sunucu savurdu/otomatik pilot)
+        float headBlend = Mathf.Abs(Mathf.DeltaAngle(ball.Heading, heading.Value)) > 25f ? 1f - Mathf.Exp(-3f * dt) : 0f;
+        ball.CorrectPredicted(posFix, srvVel.Value, velBlend, heading.Value, headBlend);
     }
 
     // ---------------- Sunucu komutları ----------------

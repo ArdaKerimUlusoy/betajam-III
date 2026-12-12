@@ -27,6 +27,11 @@ public partial class GameUI
         KisUI.Stretch(flakes);
         flakes.gameObject.AddComponent<UIFlakes>().count = 26;
 
+        // Arka plan tüm ekranı kaplar; geri kalan her şey 1920x1080'lik sabit bir çerçevede durur ve
+        // ekrana orantılı sığar. Böylece 16:9, 16:10, 1366x768 vb. her ekranda düğmeler aynı yerde olur.
+        var fullRoot = lobbyRoot;
+        lobbyRoot = UIFitFrame.Create(fullRoot);
+
         // Üst şerit
         var back = KisUI.Button(lobbyRoot, "Geri", "←", 40, KisUI.Snow, KisUI.IceShadow, KisUI.Navy, OnLeaveClicked, 36f);
         KisUI.Place((RectTransform)back.transform, KisUI.TopLeft, 100f, 64f, 72f, 72f);
@@ -76,7 +81,13 @@ public partial class GameUI
         startButton = KisUI.Button(lobbyRoot, "Baslat", "▶  Yarışı Başlat", 34, KisUI.Berry, KisUI.BerryDark, Color.white, () =>
         {
             var race = RaceManager.Instance;
-            if (race && IsHost) race.ServerStartRace();
+            if (!race || !IsHost) return;
+            if (!EveryoneReady(out int r, out int n))
+            {
+                lobbyStatus.text = $"Herkes hazır olmadan yarış başlamaz ({r}/{n} hazır)";
+                return;
+            }
+            race.ServerStartRace();
         }, 42f);
         KisUI.Place((RectTransform)startButton.transform, KisUI.BottomRight, 100f, 60f, 380f, 84f);
         KisUI.SnowCap(startButton, 54f);
@@ -85,6 +96,20 @@ public partial class GameUI
 
         lobbyStatus = KisUI.Label(lobbyRoot, "Durum", "", 30, KisUI.Navy, TextAnchor.MiddleCenter);
         KisUI.Place(lobbyStatus.rectTransform, KisUI.TopCenter, 0f, 160f, 1400f, 44f);
+
+        startButtonText = KisUI.ButtonText(startButton);
+        lobbyRoot = fullRoot;
+    }
+
+    Text startButtonText;
+
+    /// <summary>Lobideki herkes "Hazırım" dedi mi? (host dahil; en az 1 oyuncu)</summary>
+    static bool EveryoneReady(out int ready, out int count)
+    {
+        ready = 0; count = 0;
+        foreach (var p in SnowballNetwork.All)
+            if (p && p.Slot >= 0) { count++; if (p.Ready) ready++; }
+        return count > 0 && ready == count;
     }
 
     Card BuildCard(int slot, float x, float w)
@@ -238,8 +263,14 @@ public partial class GameUI
         }
         bool host2 = IsHost && RaceManager.Instance && RaceManager.Instance.IsSpawned;
         startButton.gameObject.SetActive(host2);
+        bool allReady = count > 0 && readyCount == count;
+        if (host2)
+        {
+            startButton.interactable = allReady;
+            if (startButtonText) startButtonText.text = allReady ? "▶  Yarışı Başlat" : $"Hazır bekleniyor {readyCount}/{count}";
+        }
         startHint.gameObject.SetActive(!host2 && connected);
-        startHint.text = readyCount > 0 ? $"Host başlatacak ({readyCount}/{count} hazır)" : "Host yarışı başlatacak";
+        startHint.text = allReady ? "Herkes hazır! Host başlatacak" : $"Herkes hazır olunca başlar ({readyCount}/{count})";
     }
 
     void OnLeaveClicked()
