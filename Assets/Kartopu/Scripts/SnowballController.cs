@@ -564,7 +564,17 @@ public class SnowballController : MonoBehaviour
 
     // ---------------- Online ----------------
 
-    public void SetRemote(bool remote) => IsRemote = remote;
+    public void SetRemote(bool remote)
+    {
+        IsRemote = remote;
+        if (!remote || !rb) return;
+        // İstemcide topu NetworkTransform taşır. Rigidbody kinematik olmazsa yerel fizik (yerçekimi, çarpışma)
+        // her karede ağdan gelen konumla kavga eder: top titrer, takılır, "donuyor" gibi görünür.
+        Velocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+        rb.isKinematic = true;
+        rb.interpolation = RigidbodyInterpolation.None;
+    }
 
     /// <summary>İstemcide: sunucudan gelen durumu uygula (ölçeği NetworkTransform taşır).</summary>
     public void ApplyRemoteState(float size, float remoteHeading, float speed)

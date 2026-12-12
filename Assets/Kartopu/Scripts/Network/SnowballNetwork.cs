@@ -129,6 +129,13 @@ public class SnowballNetwork : NetworkBehaviour
     {
         ball = GetComponent<SnowballController>();
         netTransform = GetComponent<NetworkTransform>();
+        if (netTransform)
+        {
+            // Konum güncellemeleri güvenilmez kanaldan gitsin: kaybolan bir paket sonrakileri bekletmez
+            // (güvenilir kanalda tek kayıp paket bütün akışı durdurup "donma" yapar). Her tick yeni konum
+            // geldiği için kayıp paket önemsiz.
+            netTransform.UseUnreliableDeltas = true;
+        }
         rb = GetComponent<Rigidbody>();
         thrower = GetComponent<SnowballThrower>();
         if (!thrower) thrower = gameObject.AddComponent<SnowballThrower>();
