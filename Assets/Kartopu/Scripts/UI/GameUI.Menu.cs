@@ -81,8 +81,16 @@ public partial class GameUI
                                () => OpenModal(settingsPanel), 36f);
         KisUI.Place((RectTransform)set.transform, KisUI.TopLeft, 437f, 643f + shift, 273f, 72f);
 
+        // AI VS: tek başına, 3 yapay zekâ rakibe karşı
+        var ai = KisUI.Button(menuRoot, "AIVS", "AI VS", 36, KisUI.Pine, KisUI.Hex("1F4A36"), Color.white,
+                              () => { if (launcher && !launcher.Busy) AiMode.Begin(launcher); });
+        KisUI.Place((RectTransform)ai.transform, KisUI.TopLeft, 150f, 731f + shift, 560f, 80f);
+        KisUI.SnowCap(ai, 52f);
+        var aiSub = KisUI.Label(menuRoot, "AIVSAlt", "3 yapay zekâya karşı", 22, KisUI.Navy, TextAnchor.MiddleLeft);
+        KisUI.Place(aiSub.rectTransform, KisUI.TopLeft, 724f, 755f + shift, 320f, 34f);
+
         menuStatus = KisUI.Paragraph(menuRoot, "Durum", "", 24, KisUI.BerryDark);
-        KisUI.Place(menuStatus.rectTransform, KisUI.TopLeft, 156f, 740f + shift, 640f, 90f);
+        KisUI.Place(menuStatus.rectTransform, KisUI.TopLeft, 156f, 826f + shift, 640f, 90f);
 
         var studio = KisUI.Label(menuRoot, "Studyo", "ZIRVE GAMES", 30, KisUI.Navy, TextAnchor.LowerRight);
         KisUI.Place(studio.rectTransform, KisUI.BottomRight, 40f, 26f, 400f, 40f);

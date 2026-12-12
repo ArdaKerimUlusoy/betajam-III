@@ -133,18 +133,34 @@ public class DayiFinale : MonoBehaviour
         // Noel Dayı 2B çizim: ışıktan etkilenmeyen (unlit) malzeme, kağıttan kesilmiş gibi düz görünür.
         var dayiMat = Resources.Load<Material>("Final/DayiMat");
         var doku = Resources.Load<Texture2D>("Final/DayiDoku");
+        // Renkler Blender'da boyanan dokuda (DayiDoku = "Plane Base Color"); modelin UV'leri birebir ona göre.
+        // Malzemeyi her seferinde sıfırdan kuruyoruz: ışıksız (Unlit) gölgelendirici + doku, iki yüz açık.
+        Shader unlit = dayiMat && dayiMat.shader && dayiMat.shader.isSupported ? dayiMat.shader : null;
+        if (!unlit) unlit = Shader.Find("Universal Render Pipeline/Unlit");
+        if (!unlit || !unlit.isSupported) unlit = Shader.Find("Unlit/Texture");
         Material snow;
-        if (dayiMat)
+        if (doku && unlit)
         {
-            snow = new Material(dayiMat);
-            if (doku && snow.HasProperty("_BaseMap") && !snow.GetTexture("_BaseMap")) snow.SetTexture("_BaseMap", doku);
-            if (snow.HasProperty("_Cull")) snow.SetFloat("_Cull", 0f);
-            // Gece sahnesinde pozlama + bloom ışıksız (unlit) renkleri beyaza patlatıyordu: biraz kıs.
-            var tint = new Color(0.66f, 0.66f, 0.66f, 1f);
+            snow = new Material(unlit) { name = "DayiDoku_Unlit" };
+            doku.wrapMode = TextureWrapMode.Clamp;
+            if (snow.HasProperty("_BaseMap")) { snow.SetTexture("_BaseMap", doku); snow.SetTextureScale("_BaseMap", Vector2.one); snow.SetTextureOffset("_BaseMap", Vector2.zero); }
+            if (snow.HasProperty("_MainTex")) snow.SetTexture("_MainTex", doku);
+            snow.mainTexture = doku;
+            // Gece pozlaması + bloom ışıksız renkleri beyaza kaçırmasın diye biraz kısık
+            var tint = new Color(0.82f, 0.82f, 0.82f, 1f);
             if (snow.HasProperty("_BaseColor")) snow.SetColor("_BaseColor", tint);
-            snow.color = tint;
+            if (snow.HasProperty("_Color")) snow.SetColor("_Color", tint);
+            if (snow.HasProperty("_Cull")) snow.SetFloat("_Cull", 0f);
+            if (snow.HasProperty("_Surface")) snow.SetFloat("_Surface", 0f);
+            snow.renderQueue = -1;
+            Debug.Log("[Final] Dayı: '" + unlit.name + "' + doku '" + doku.name + "' (" + doku.width + "x" + doku.height + ")");
         }
-        else snow = doku ? Make(Color.white, 0f, doku) : Make(new Color(0.96f, 0.98f, 1f), 0.35f);
+        else
+        {
+            Debug.LogWarning("[Final] Dayı dokusu ya da gölgelendiricisi yok (doku: " + (doku ? doku.name : "YOK") +
+                             ", shader: " + (unlit ? unlit.name : "YOK") + "). Resources/Final/DayiDoku.png olmalı.");
+            snow = Make(new Color(0.96f, 0.98f, 1f), 0.35f, doku);
+        }
         var gold = Make(new Color(0.85f, 0.62f, 0.18f), 0.55f);
         var red = Make(new Color(0.78f, 0.1f, 0.14f), 0.45f);
         foreach (var r in model.GetComponentsInChildren<Renderer>(true))

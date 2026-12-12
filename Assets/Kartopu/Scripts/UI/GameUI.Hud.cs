@@ -396,7 +396,7 @@ public partial class GameUI
         if (!cam) return;
         foreach (var p in SnowballNetwork.All)
         {
-            if (!p || p.IsOwner || p.Slot < 0 || p.Slot > 3) continue;
+            if (!p || p.IsMine || p.Slot < 0 || p.Slot > 3) continue;
             Vector3 world = p.transform.position + Vector3.up * (p.Ball.Radius + 0.9f);
             Vector3 sp = cam.WorldToScreenPoint(world);
             if (sp.z <= 0f || sp.z > 90f) continue;

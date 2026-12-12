@@ -185,7 +185,7 @@ public partial class GameUI
         if (!cam || !mine || intro) return;
         foreach (var other in SnowballNetwork.All)
         {
-            if (!other || other.IsOwner || other.Slot < 0 || other.Slot > 3 || !other.Ball || other.Ball.Consumed) continue;
+            if (!other || other.IsMine || other.Slot < 0 || other.Slot > 3 || !other.Ball || other.Ball.Consumed) continue;
             Vector3 wp = other.transform.position;
             float dist = Vector3.Distance(wp, mine.transform.position);
             if (dist > 90f) continue;

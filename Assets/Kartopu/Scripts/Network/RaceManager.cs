@@ -323,7 +323,7 @@ public class RaceManager : NetworkBehaviour
     static int LocalSlot()
     {
         foreach (var p in SnowballNetwork.All)
-            if (p.IsOwner) return p.Slot;
+            if (p.IsMine) return p.Slot;
         return -1;
     }
 

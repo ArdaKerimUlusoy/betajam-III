@@ -82,7 +82,7 @@ public class RaceSpectator : MonoBehaviour
         candidates.Clear();
         foreach (var p in SnowballNetwork.All)
         {
-            if (p.IsOwner || p.Slot < 0 || race.HasFinished(p.Slot)) continue;
+            if (p.IsMine || p.Slot < 0 || race.HasFinished(p.Slot)) continue;
             candidates.Add(p);
         }
         var line = FinishLine.Instance;
@@ -95,7 +95,7 @@ public class RaceSpectator : MonoBehaviour
     static SnowballNetwork Local()
     {
         foreach (var p in SnowballNetwork.All)
-            if (p.IsOwner) return p;
+            if (p.IsMine) return p;
         return null;
     }
 

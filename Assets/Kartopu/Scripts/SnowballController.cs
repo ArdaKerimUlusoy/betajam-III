@@ -152,6 +152,8 @@ public class SnowballController : MonoBehaviour
     public bool Held { get; private set; }
     /// <summary>Yutan top içindekini taşırken azami hızı bununla çarpılır.</summary>
     [NonSerialized] public float carryMultiplier = 1f;
+    /// <summary>AI VS: yapay zekânın oyuncuya göre ayarlanan hız çarpanı (oyuncular için hep 1).</summary>
+    [NonSerialized] public float speedMultiplier = 1f;
     /// <summary>Başka bir topa değdi (yalnızca fiziğin çalıştığı yerde).</summary>
     public event Action<SnowballController> BallTouched;
     /// <summary>Anlık hız (yutulan topu fırlatırken yutanın hızı lazım).</summary>
@@ -347,7 +349,7 @@ public class SnowballController : MonoBehaviour
         {
             float maxSpeed = baseMaxSpeed * maxSpeedBySize.Evaluate(CurrentSize);
             if (slowTimer > 0f) maxSpeed *= slowMultiplier;
-            maxSpeed *= carryMultiplier;
+            maxSpeed *= carryMultiplier * speedMultiplier;
             if (piles.Count > 0) maxSpeed *= PileSpeedFactor();
             if (bf) maxSpeed *= bf.SpeedMultiplier;
             if (Surface == TrackSurface.Buz) maxSpeed *= 1.2f;      // GDD: buzda hız artar

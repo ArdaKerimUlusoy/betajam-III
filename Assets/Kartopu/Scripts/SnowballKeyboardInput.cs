@@ -41,7 +41,7 @@ public class SnowballKeyboardInput : MonoBehaviour
     void Update()
     {
         bool online = net != null;
-        if (online && (!net.IsSpawned || !net.IsOwner)) return; // sadece kendi topumu yönetirim
+        if (online && (!net.IsSpawned || !net.IsMine)) return; // sadece kendi topumu yönetirim
 
         bool left, right, up, down, reset, grow, shrink, fire, useBuff;
 #if ENABLE_INPUT_SYSTEM

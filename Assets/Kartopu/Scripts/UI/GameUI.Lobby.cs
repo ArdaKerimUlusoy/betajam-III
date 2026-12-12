@@ -210,8 +210,8 @@ public partial class GameUI
             c.strip.color = has ? KisUI.PlayerColor(s) : KisUI.A(KisUI.PlayerColor(s), 0.35f);
             if (!has) continue;
 
-            bool mine = p.IsOwner;
-            bool host = p.OwnerClientId == NetworkManager.ServerClientId;
+            bool mine = p.IsMine;
+            bool host = p.OwnerClientId == NetworkManager.ServerClientId && !p.IsBot;
             string pName = ShortName(p.DisplayName, 12);
             c.name.text = mine ? pName + " (Sen)" : (host ? pName + " · Host" : pName);
             // rozet + ad ortalı satır
@@ -232,7 +232,12 @@ public partial class GameUI
             else if (stage) c.portrait.texture = stage.Portrait(s);
 
             bool phoneOn = mine ? phone && phone.PhoneConnected : p.PhoneOn;
-            if (phoneOn)
+            if (p.IsBot)
+            {
+                c.phoneBg.color = KisUI.OkayBg;
+                c.phone.text = "Yapay zekâ";
+            }
+            else if (phoneOn)
             {
                 c.phoneBg.color = KisUI.OkayBg;
                 c.phone.text = "Telefon bağlı";

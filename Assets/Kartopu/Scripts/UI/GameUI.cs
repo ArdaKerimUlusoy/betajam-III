@@ -274,7 +274,7 @@ public partial class GameUI : MonoBehaviour
     static SnowballNetwork LocalNet()
     {
         foreach (var p in SnowballNetwork.All)
-            if (p && p.IsOwner) return p;
+            if (p && p.IsMine) return p;
         return null;
     }
 

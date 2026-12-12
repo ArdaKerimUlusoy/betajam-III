@@ -30,7 +30,7 @@ public class SnowballDebugHUD : MonoBehaviour
     {
         if (!ball) return;
         if (GameUI.Active && !GameUI.ShowDebug) return; // F1: test bilgileri
-        if (net != null && (!net.IsSpawned || !net.IsOwner)) return; // online: sadece kendi topumun göstergesi
+        if (net != null && (!net.IsSpawned || !net.IsMine)) return; // online: sadece kendi topumun göstergesi
         if (big == null)
         {
             big = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold };

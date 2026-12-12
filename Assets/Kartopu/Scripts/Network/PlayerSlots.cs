@@ -16,6 +16,9 @@ public static class PlayerSlots
         for (int i = 0; i < Max; i++) owners[i] = null;
     }
 
+    /// <summary>AI VS botları için sahte bağlantı numarası (gerçek oyuncularla çakışmaz).</summary>
+    public static ulong BotClientId(int index) => 900000UL + (ulong)index;
+
     /// <summary>Boş bir sıra ver. Oda doluysa -1.</summary>
     public static int Assign(ulong clientId)
     {

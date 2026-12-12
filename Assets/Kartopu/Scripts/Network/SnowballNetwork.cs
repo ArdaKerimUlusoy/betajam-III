@@ -134,7 +134,7 @@ public class SnowballNetwork : NetworkBehaviour
     {
         if (!IsSpawned) return;
         if (IsServer) ServerDirectPhoneButtons();
-        if (!IsOwner) return;
+        if (!IsMine) return;
         var link = PhoneLink.Instance;
         bool phone = link && link.PhoneConnected;
         if (phoneOn.Value != phone) phoneOn.Value = phone;
@@ -228,10 +228,18 @@ public class SnowballNetwork : NetworkBehaviour
         if (ball.visual) visualRenderer = ball.visual.GetComponentInChildren<Renderer>();
     }
 
+    // ---------------- AI VS ----------------
+    /// <summary>AI VS botu ise kaçıncı bot (0..2), değilse -1. Sunucuda spawn'dan önce verilir.</summary>
+    [System.NonSerialized] public int BotIndex = -1;
+    public bool IsBot => BotIndex >= 0;
+    /// <summary>Bu bilgisayarın oyuncusunun topu mu? (Botlar da host'a aittir ama "benim" değildir.)</summary>
+    public bool IsMine => IsOwner && !IsBot;
+    SnowballBot bot;
+
     public override void OnNetworkSpawn()
     {
         All.Add(this);
-        if (IsOwner) SetNick(SavedNick);
+        if (IsMine) SetNick(SavedNick);
         ball.LogicAuthority = IsServer; // buff, yutma, puan kararları sunucuda
 
         if (IsServer)
@@ -242,7 +250,13 @@ public class SnowballNetwork : NetworkBehaviour
             buffs.MineDropped += OnServerMineDropped;
             buffs.MineRemoved += OnServerMineRemoved;
             buffs.AvalancheLaunched += OnServerAvalanche;
-            slot.Value = PlayerSlots.GetSlot(OwnerClientId);
+            slot.Value = PlayerSlots.GetSlot(IsBot ? PlayerSlots.BotClientId(BotIndex) : OwnerClientId);
+            if (IsBot)
+            {
+                bot = new SnowballBot(this, BotIndex);
+                nick.Value = new FixedString64Bytes("AI " + (BotIndex + 1));
+                ready.Value = true;
+            }
             srvPos.Value = transform.position;
             ball.SetSpawnPoint(transform.position, transform.eulerAngles.y);
             if (!IsOwner && ownerAuthority && netTransform is PredictedNetworkTransform) MakeFollower();
@@ -257,7 +271,7 @@ public class SnowballNetwork : NetworkBehaviour
         slot.OnValueChanged += OnSlotChanged;
         ApplyColor(slot.Value);
 
-        if (IsOwner)
+        if (IsMine)
         {
             var cam = FindFirstObjectByType<SnowballCamera>();
             if (cam) cam.SetTarget(ball);
@@ -311,6 +325,8 @@ public class SnowballNetwork : NetworkBehaviour
             // Host bu oyuncunun telefonunu doğrudan alıyorsa onu kullan (istemci turunu beklemez).
             var rp = DirectPhone();
             Vector2 raw = rp != null && rp.IsActive(0.6f) ? new Vector2(rp.steer, rp.throttle) : input.Value;
+            bool botFire = false, botBuff = false;
+            if (bot != null) raw = bot.Think(out botFire, out botBuff);
             Vector2 i = canMove ? raw : Vector2.zero;
             // Bitirdiysem kontrol bende değil: top köye doğru dümdüz yuvarlanıp yıkar (GDD bowling finali).
             bool finished = race && race.State >= RaceState.Yaris && race.HasFinished(slot.Value);
@@ -324,6 +340,11 @@ public class SnowballNetwork : NetworkBehaviour
             }
             else if (ball.Autopilot) ball.SetAutopilot(false, 0f);
             ball.SetInput(i.x, i.y);
+            if (canMove && !finished && race && race.State == RaceState.Yaris)
+            {
+                if (botFire) ServerThrow();
+                if (botBuff) ServerUseBuff();
+            }
     }
 
     void WriteServerState()
@@ -628,7 +649,7 @@ public class SnowballNetwork : NetworkBehaviour
     void OnGUI()
     {
         if (!IsSpawned || slot.Value < 0 || GameUI.Active) return;
-        if (IsOwner)
+        if (IsMine)
         {
             // Kendi köy puanım
             if (villagePoints.Value > 0)
