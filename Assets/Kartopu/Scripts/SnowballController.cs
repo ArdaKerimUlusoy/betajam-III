@@ -375,7 +375,8 @@ public class SnowballController : MonoBehaviour
         Speed = planar.magnitude;
 
         // Tahmin modunda boyut sunucudan gelir; büyüme/küçülme burada hesaplanmaz.
-        if (Predicted) { UpdateTier(); return; }
+        // Sahip yetkisinde (online) boyu topu süren oyuncu hesaplar; sunucu bildirdiği boyu kopyalar.
+        if (Predicted && !OwnerDriven) { UpdateTier(); return; }
 
         // --- Büyüme ---
         if (IsGrounded)

@@ -98,7 +98,7 @@ public class DayiFinale : MonoBehaviour
         legRestRot = leg.rotation;
         legLength = Mathf.Max(1f, knee.y - GetBounds(leg).min.y);
         legAxis = Vector3.Cross(-up, face).normalized; // bu eksende +açı ayağı öne/yukarı kaldırır
-        Decorate(body);   // yüz, atkı, şapka, düğmeler (model tek renk geliyor)
+        Decorate(body);   // Noel Baba kıyafetli Dayı karakteri (FBX gövde/bacak gizlenir, taht kalır)
 
         BuildCamera();
         BuildOverlay();
@@ -139,8 +139,8 @@ public class DayiFinale : MonoBehaviour
         }
     }
 
-    // ---------------- Renkler: göz, burun, ağız, atkı, şapka, düğme ----------------
-    // Model tek parça kar beyazı (renk dokusu yok); yüzü ve aksesuarları çalışma anında ekliyoruz.
+    // ---------------- Final karakteri (Noel Baba kıyafetli Dayı) ----------------
+    // Model tek renk geliyor; karakteri renkleriyle çalışma anında kuruyoruz.
 
     Material Paint(Color c, float smooth, float glow = 0f)
     {
@@ -159,158 +159,212 @@ public class DayiFinale : MonoBehaviour
         return m;
     }
 
-    readonly System.Collections.Generic.List<Vector3> bodyVerts = new System.Collections.Generic.List<Vector3>();
+    Transform legRig;   // kalkıp basan bacak (dizden döner, Update'te FBX bacağıyla aynı açıyı alır)
+    System.Random rng;
 
-    /// <summary>Gövdenin (dünya) köşe noktaları; mesh okunamıyorsa boş kalır, sınır kutusuyla tahmin edilir.</summary>
-    void CollectVerts(Transform body)
+    float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+
+    static void Limb(Transform p, Material m, Vector3 a, Vector3 b, float r, bool cap = true)
     {
-        bodyVerts.Clear();
-        foreach (var mf in body.GetComponentsInChildren<MeshFilter>(true))
-        {
-            var mesh = mf.sharedMesh;
-            if (!mesh || !mesh.isReadable) continue;
-            var m = mf.transform.localToWorldMatrix;
-            foreach (var v in mesh.vertices) bodyVerts.Add(m.MultiplyPoint3x4(v));
-        }
+        Vector3 d = b - a;
+        float len = d.magnitude;
+        if (len < 1e-3f) return;
+        Part(p, PrimitiveType.Cylinder, m, (a + b) * 0.5f, Quaternion.FromToRotation(Vector3.up, d / len), new Vector3(2f * r, len * 0.5f, 2f * r));
+        if (cap) Part(p, PrimitiveType.Sphere, m, b, Quaternion.identity, Vector3.one * 2f * r);
     }
 
-    /// <summary>Verilen yükseklikte gövdenin yüze dönük (face yönündeki) yüzeyine uzaklık.</summary>
-    float FrontAt(float y, Vector3 c, float band, float fallback)
-    {
-        float best = float.NegativeInfinity;
-        foreach (var v in bodyVerts)
-            if (Mathf.Abs(v.y - y) < band) best = Mathf.Max(best, Vector3.Dot(v - c, face));
-        return float.IsNegativeInfinity(best) ? fallback : best;
-    }
-
+    /// <summary>
+    /// Final karakteri: Noel Baba kıyafetli Dayı (kırmızı takım, beyaz kürk kenarlar, açık yaka + göğüs kılı,
+    /// kirli sakal, kalın çatık kaş, sarkan ponponlu bere, beyaz çorap, sivri kırmızı ayakkabı, elde tespih).
+    /// FBX'ten sadece taht kullanılır; gövde ve bacak gizlenir, yerlerine bu karakter kurulur.
+    /// Kalkıp basan bacak FBX'teki bacağın dizine bağlıdır, sinematik aynen çalışır.
+    /// </summary>
     void Decorate(Transform body)
     {
-        CollectVerts(body);
-        var bb = GetBounds(body);
-        float bodyH = bb.size.y;
-        Vector3 c = new Vector3(bb.center.x, 0f, bb.center.z);
-        float frontFallback = Mathf.Abs(Vector3.Dot(bb.extents, new Vector3(Mathf.Abs(face.x), 0f, Mathf.Abs(face.z))));
+        rng = new System.Random(7);
+        var B = GetBounds(body);
+        foreach (var r in body.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+        foreach (var r in leg.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
 
-        // Kafa: en üstteki kesitler. Genişlik artıp sonra daralınca (boyun) kafanın en geniş yeri bulunmuş olur.
-        float R = Mathf.Min(bodyH * 0.2f, Mathf.Min(bb.size.x, bb.size.z) * 0.42f);
-        float headY = bb.max.y - R;
-        if (bodyVerts.Count > 50)
+        Vector3 up = Vector3.up;
+        Vector3 side = Vector3.Cross(up, face).normalized;   // karakterin sağı
+        Vector3 c0 = new Vector3(B.center.x, 0f, B.center.z);
+        Vector3 At(float f, float l, float y) => c0 + face * f + side * l + up * y;
+
+        float kneeY = knee.y;
+        float A = Mathf.Max(1f, B.max.y - kneeY);            // kalçadan tepeye oturma yüksekliği
+        float W = Mathf.Abs(B.size.x * side.x) + Mathf.Abs(B.size.z * side.z);
+        float kneeLat = Vector3.Dot(knee - c0, side);
+        float kneeFwd = Vector3.Dot(knee - c0, face);
+        float otherLat = Mathf.Abs(kneeLat) > A * 0.08f ? -kneeLat : kneeLat + (kneeLat >= 0f ? -1f : 1f) * A * 0.3f;
+        float tl = (kneeLat + otherLat) * 0.5f;              // gövde iki bacağın ortasında
+
+        float torsoW = Mathf.Clamp(W * 0.75f, A * 0.4f, A * 0.58f);
+        float torsoD = torsoW * 0.62f;
+        float R = A * 0.15f;                                  // kafa yarıçapı
+        float hipY = kneeY + A * 0.02f;
+        float shoulderY = kneeY + A * 0.47f;
+        float tf = Mathf.Min(-torsoD * 0.1f, kneeFwd - A * 0.3f);
+        Vector3 hc = At(tf + torsoD * 0.05f, tl, shoulderY + A * 0.07f + R);
+        Quaternion look = Quaternion.LookRotation(face);
+
+        var red = Paint(new Color(0.92f, 0.06f, 0.07f), 0.35f);
+        var white = Paint(new Color(0.97f, 0.97f, 0.95f), 0.12f);
+        var skin = Paint(new Color(0.97f, 0.78f, 0.6f), 0.3f);
+        var dark = Paint(new Color(0.07f, 0.05f, 0.05f), 0.3f);
+        var shoe = Paint(new Color(0.9f, 0.04f, 0.06f), 0.85f);
+        var sole = Paint(new Color(0.22f, 0.02f, 0.03f), 0.3f);
+        var bead = Paint(new Color(1f, 0.98f, 0.94f), 0.95f, 0.25f);
+
+        var root = new GameObject("DayiKarakter").transform;
+        root.SetParent(transform, false);
+
+        // ---- Gövde: kırmızı ceket, göbek, beyaz kemer ve etek kenarı ----
+        float midY = (hipY + shoulderY) * 0.5f;
+        Part(root, PrimitiveType.Capsule, red, At(tf, tl, midY + A * 0.02f), look,
+             new Vector3(torsoW, (shoulderY - hipY + torsoW * 0.35f) * 0.5f, torsoD));
+        float bellyY = hipY + A * 0.15f, bellyF = tf + torsoD * 0.22f;
+        Part(root, PrimitiveType.Sphere, red, At(bellyF, tl, bellyY), look, new Vector3(torsoW * 0.98f, A * 0.3f, torsoD * 1.05f));
+        Part(root, PrimitiveType.Cylinder, white, At(bellyF, tl, bellyY - A * 0.02f), look, new Vector3(torsoW * 1.01f, A * 0.03f, torsoD * 1.08f));
+        Part(root, PrimitiveType.Cylinder, white, At(tf + torsoD * 0.12f, tl, hipY + A * 0.015f), look, new Vector3(torsoW * 1.04f, A * 0.03f, torsoD * 1.2f));
+        // Ceketin ön kenarı (beyaz şerit) ve açık yaka
+        float chestF = tf + torsoD * 0.44f;
+        Part(root, PrimitiveType.Cube, white, At(bellyF + torsoD * 0.5f, tl, (bellyY + shoulderY - A * 0.2f) * 0.5f - A * 0.04f), look,
+             new Vector3(A * 0.035f, shoulderY - A * 0.2f - bellyY, torsoD * 0.08f));
+        Part(root, PrimitiveType.Sphere, skin, At(chestF, tl, shoulderY - A * 0.1f), look, new Vector3(torsoW * 0.4f, A * 0.24f, torsoD * 0.22f));
+        foreach (float s in new[] { -1f, 1f })
+            Part(root, PrimitiveType.Cube, white, At(chestF + torsoD * 0.08f, tl + s * torsoW * 0.11f, shoulderY - A * 0.1f),
+                 look * Quaternion.Euler(0f, 0f, s * 22f), new Vector3(A * 0.045f, A * 0.26f, torsoD * 0.08f));
+        // Göğüs kılları
+        for (int k = 0; k < 55; k++)
         {
-            const int slices = 30;
-            float span = bodyH * 0.55f, prev = 0f, peak = 0f, peakY = headY;
-            Vector3 top = Vector3.zero; int tn = 0;
-            foreach (var v in bodyVerts) if (v.y > bb.max.y - bodyH * 0.06f) { top += v; tn++; }
-            if (tn > 0) { top /= tn; c = new Vector3(top.x, 0f, top.z); }
-            for (int s = 1; s <= slices; s++)
+            float u = Rand(-1f, 1f), v = Rand(-1f, 1f);
+            if (u * u + v * v > 0.85f || u > 0.75f) continue;
+            float y = shoulderY - A * 0.1f + u * A * 0.11f;
+            float l = v * torsoW * 0.16f * (1f - Mathf.Max(0f, u) * 0.5f);
+            float f = chestF + torsoD * 0.11f * Mathf.Sqrt(Mathf.Max(0.05f, 1f - u * u - v * v)) + A * 0.004f;
+            Part(root, PrimitiveType.Sphere, dark, At(f, tl + l, y), Quaternion.Euler(Rand(0, 360), Rand(0, 360), 0f),
+                 new Vector3(A * 0.016f, A * 0.007f, A * 0.007f));
+        }
+
+        // ---- Boyun ve kafa ----
+        Part(root, PrimitiveType.Cylinder, white, At(tf, tl, shoulderY), look, new Vector3(torsoW * 0.5f, A * 0.03f, torsoD * 0.62f));
+        Limb(root, skin, At(tf + torsoD * 0.05f, tl, shoulderY), hc + up * (-R * 0.6f), R * 0.52f, false);
+        float rx = R * 0.92f, ry = R * 1.08f, rz = R * 0.95f;
+        Part(root, PrimitiveType.Sphere, skin, hc, look, new Vector3(2f * rx, 2f * ry, 2f * rz));
+        Vector3 FaceP(float u, float v, float lift = 0f) =>
+            hc + up * (u * ry) + side * (v * rx) + face * (rz * Mathf.Sqrt(Mathf.Max(0f, 1f - u * u - v * v)) + lift * R);
+        foreach (float s in new[] { -1f, 1f })
+            Part(root, PrimitiveType.Sphere, skin, hc + side * s * rx * 0.97f - up * R * 0.05f, look, new Vector3(0.18f, 0.38f, 0.3f) * R);
+        // Kalın çatık kaş
+        foreach (float s in new[] { -1f, 1f })
+            Part(root, PrimitiveType.Cube, dark, FaceP(0.24f, s * 0.26f, 0.02f), look * Quaternion.Euler(0f, 0f, -s * 14f),
+                 new Vector3(0.56f, 0.14f, 0.18f) * R);
+        // Kısık gözler
+        foreach (float s in new[] { -1f, 1f })
+            Part(root, PrimitiveType.Sphere, dark, FaceP(0.07f, s * 0.29f), look, new Vector3(0.16f, 0.09f, 0.08f) * R);
+        // Burun
+        Part(root, PrimitiveType.Sphere, skin, FaceP(-0.1f, 0f, 0.05f), look * Quaternion.Euler(-12f, 0f, 0f), new Vector3(0.22f, 0.38f, 0.26f) * R);
+        foreach (float s in new[] { -1f, 1f })
+            Part(root, PrimitiveType.Sphere, dark, FaceP(-0.27f, s * 0.08f, 0.06f), look, new Vector3(0.06f, 0.04f, 0.04f) * R);
+        // Bıyık ve asık ağız
+        Part(root, PrimitiveType.Cube, dark, FaceP(-0.36f, 0f, 0.01f), look, new Vector3(0.46f, 0.08f, 0.08f) * R);
+        foreach (float s in new[] { -1f, 1f })
+            Part(root, PrimitiveType.Cube, dark, FaceP(-0.5f, s * 0.1f, 0.0f), look * Quaternion.Euler(0f, 0f, s * 12f), new Vector3(0.22f, 0.045f, 0.06f) * R);
+        // Kirli sakal: alt yüz boyunca koyu noktalar
+        for (int k = 0; k < 220; k++)
+        {
+            float u = Rand(-0.98f, -0.12f), v = Rand(-0.85f, 0.85f);
+            if (u * u + v * v > 0.93f) continue;
+            if (Mathf.Abs(v) < 0.17f && u > -0.32f) continue;                    // burun
+            if (Mathf.Abs(v) < 0.24f && u < -0.31f && u > -0.56f) continue;      // ağız
+            if (Mathf.Abs(v) > 0.55f && u > -0.3f) continue;                     // elmacık
+            Part(root, PrimitiveType.Sphere, dark, FaceP(u, v, 0.005f), look, Vector3.one * R * 0.038f);
+        }
+
+        // ---- Noel Baba beresi: beyaz kürk, kırmızı külah, sarkan ponpon ----
+        Vector3 band = hc + up * R * 0.66f;
+        Part(root, PrimitiveType.Cylinder, white, band, look * Quaternion.Euler(-6f, 0f, 4f), new Vector3(2.05f * rx, 0.17f * R, 2.05f * rz));
+        Part(root, PrimitiveType.Cylinder, red, band + up * R * 0.36f, look * Quaternion.Euler(-6f, 0f, 4f), new Vector3(1.8f * rx, 0.24f * R, 1.8f * rz));
+        Vector3 coneBase = band + up * R * 0.5f;
+        Vector3 dir = (up * 0.7f - side * 0.7f).normalized;          // karakterin soluna yatık
+        var cone = new GameObject("Bere");
+        cone.transform.SetParent(root, false);
+        cone.transform.SetPositionAndRotation(coneBase, Quaternion.LookRotation(dir, face));
+        cone.AddComponent<MeshFilter>().sharedMesh = Cone(0.9f * R, 1.5f * R, 16);
+        cone.AddComponent<MeshRenderer>().sharedMaterial = red;
+        Vector3 tip = coneBase + dir * 1.5f * R;
+        Vector3 droop = (-side * 0.5f - up * 0.85f).normalized;
+        var cone2 = new GameObject("BereUcu");
+        cone2.transform.SetParent(root, false);
+        cone2.transform.SetPositionAndRotation(tip - dir * 0.35f * R, Quaternion.LookRotation(droop, face));
+        cone2.AddComponent<MeshFilter>().sharedMesh = Cone(0.32f * R, 0.7f * R, 12);
+        cone2.AddComponent<MeshRenderer>().sharedMaterial = red;
+        Part(root, PrimitiveType.Sphere, white, tip - dir * 0.35f * R + droop * 0.75f * R, Quaternion.identity, Vector3.one * 0.5f * R);
+
+        // ---- Kollar: kırmızı kol, beyaz manşet, ten rengi el; sağ elde tespih ----
+        foreach (float s in new[] { -1f, 1f })
+        {
+            Vector3 sh = At(tf, tl + s * torsoW * 0.5f, shoulderY - A * 0.05f);
+            Vector3 el = sh + up * (-A * 0.25f) + side * (s * A * 0.07f) - face * A * 0.02f;
+            Vector3 wr = el + face * A * 0.2f - up * A * 0.03f + side * (s * A * 0.015f);
+            Part(root, PrimitiveType.Sphere, red, sh, look, Vector3.one * A * 0.17f);
+            Limb(root, red, sh, el, A * 0.075f);
+            Limb(root, red, el, wr, A * 0.07f, false);
+            Vector3 fd = (wr - el).normalized;
+            Limb(root, white, wr - fd * A * 0.035f, wr + fd * A * 0.015f, A * 0.085f, false);
+            Vector3 hand = wr + fd * A * 0.065f;
+            Part(root, PrimitiveType.Sphere, skin, hand, Quaternion.LookRotation(fd), new Vector3(0.11f, 0.12f, 0.14f) * A);
+            Part(root, PrimitiveType.Sphere, skin, hand + side * (-s * A * 0.05f) + up * A * 0.03f, Quaternion.LookRotation(fd), new Vector3(0.04f, 0.04f, 0.07f) * A);
+            if (s > 0f)
             {
-                float y = bb.max.y - span * s / slices;
-                float r = 0f;
-                foreach (var v in bodyVerts)
-                    if (Mathf.Abs(v.y - y) < span / slices)
-                        r = Mathf.Max(r, new Vector2(v.x - c.x, v.z - c.z).magnitude);
-                if (r > peak) { peak = r; peakY = y; }
-                if (peak > 0f && r < peak * 0.85f && s > 3) break;   // boyun: daralma başladı
-                prev = r;
+                // Tespih: elden sarkan inci taneleri + püskül
+                const int n = 15;
+                Vector3 bottom = hand;
+                for (int k = 0; k < n; k++)
+                {
+                    float a = k / (n - 1f);
+                    Vector3 p = hand + up * (-A * 0.02f - A * 0.17f * Mathf.Sin(a * Mathf.PI)) + face * (A * 0.06f * (a - 0.5f)) + side * A * 0.03f;
+                    Part(root, PrimitiveType.Sphere, bead, p, Quaternion.identity, Vector3.one * A * 0.028f);
+                    if (k == n / 2) bottom = p;
+                }
+                for (int k = 1; k <= 3; k++)
+                    Part(root, PrimitiveType.Sphere, bead, bottom - up * A * 0.03f * k, Quaternion.identity, Vector3.one * A * 0.026f);
+                Part(root, PrimitiveType.Cylinder, bead, bottom - up * A * 0.14f, Quaternion.identity, new Vector3(0.03f, 0.03f, 0.03f) * A);
             }
-            if (peak > 0.01f) { R = peak; headY = peakY; }
         }
 
-        Vector3 side = Vector3.Cross(Vector3.up, face).normalized;
-        Vector3 headC = new Vector3(c.x, headY, c.z);
-        float front = FrontAt(headY, c, R * 0.15f, R);
-
-        var coal = Paint(new Color(0.06f, 0.06f, 0.08f), 0.65f);
-        var carrot = Paint(new Color(1f, 0.45f, 0.08f), 0.35f, 0.25f);
-        var scarfRed = Paint(new Color(0.85f, 0.08f, 0.12f), 0.3f);
-        var scarfGreen = Paint(new Color(0.1f, 0.55f, 0.25f), 0.3f);
-        var hatBlack = Paint(new Color(0.08f, 0.07f, 0.1f), 0.45f);
-        var gold = Paint(new Color(1f, 0.78f, 0.25f), 0.7f, 0.4f);
-        var cheek = Paint(new Color(1f, 0.55f, 0.6f), 0.2f);
-        var holly = Paint(new Color(0.12f, 0.5f, 0.2f), 0.5f);
-
-        var root = new GameObject("DayiRenkleri").transform;
-        root.SetParent(body, true);
-
-        Vector3 OnFace(float up, float across, float inset = 0.04f)
+        // ---- Bacaklar: kırmızı pantolon, beyaz çorap, sivri parlak kırmızı ayakkabı ----
+        legRig = new GameObject("BasanBacak").transform;
+        legRig.SetParent(root, false);
+        legRig.position = knee;
+        float shoeH = Mathf.Clamp(legLength * 0.12f, A * 0.05f, A * 0.1f);
+        foreach (bool stomp in new[] { true, false })
         {
-            float y = headY + up * R;
-            float f = FrontAt(y, c, R * 0.12f, front * Mathf.Sqrt(Mathf.Max(0.05f, 1f - up * up - across * across)));
-            float a = across * R;
-            float depth = Mathf.Sqrt(Mathf.Max(0f, f * f - a * a));
-            return new Vector3(c.x, y, c.z) + face * (depth - inset * R) + side * a;
-        }
-
-        // Gözler (kömür) + parıltı
-        foreach (float sx in new[] { -0.36f, 0.36f })
-        {
-            Vector3 p = OnFace(0.22f, sx);
-            Part(root, PrimitiveType.Sphere, coal, p, Quaternion.LookRotation(face), new Vector3(0.24f, 0.28f, 0.14f) * R);
-            Part(root, PrimitiveType.Sphere, Paint(Color.white, 0.9f, 0.6f),
-                 p + face * 0.07f * R + Vector3.up * 0.06f * R + side * 0.04f * R, Quaternion.identity, Vector3.one * 0.07f * R);
-            // Kaş: kızgın, içe doğru eğik
-            Part(root, PrimitiveType.Cube, coal, p + Vector3.up * 0.2f * R,
-                 Quaternion.LookRotation(face) * Quaternion.Euler(0f, 0f, sx > 0 ? 18f : -18f), new Vector3(0.3f, 0.06f, 0.08f) * R);
-        }
-        // Yanaklar
-        foreach (float sx in new[] { -0.55f, 0.55f })
-            Part(root, PrimitiveType.Sphere, cheek, OnFace(-0.08f, sx, 0.06f), Quaternion.LookRotation(face), new Vector3(0.22f, 0.14f, 0.05f) * R);
-
-        // Havuç burun
-        Vector3 noseBase = OnFace(0.0f, 0f, 0.1f);
-        var nose = new GameObject("Burun");
-        nose.transform.SetParent(root, false);
-        nose.transform.position = noseBase;
-        nose.transform.rotation = Quaternion.LookRotation(face + Vector3.down * 0.08f);
-        nose.AddComponent<MeshFilter>().sharedMesh = Cone(0.15f * R, 1.0f * R, 10);
-        nose.AddComponent<MeshRenderer>().sharedMaterial = carrot;
-
-        // Gülümseme: kömür taneleri
-        for (int k = 0; k < 7; k++)
-        {
-            float u = (k / 6f - 0.5f) * 1.1f;
-            Part(root, PrimitiveType.Sphere, coal, OnFace(-0.32f + u * u * 0.32f, u * 0.75f), Quaternion.identity, Vector3.one * 0.1f * R);
-        }
-
-        // Şapka: geniş kenarlı silindir şapka, kırmızı bant, çoban püskülü
-        float hatY = headY + R * 0.82f;
-        Quaternion tilt = Quaternion.AngleAxis(-10f, face) * Quaternion.AngleAxis(-6f, side);
-        Vector3 hatBase = headC + Vector3.up * (hatY - headY) - face * 0.05f * R;
-        Part(root, PrimitiveType.Cylinder, hatBlack, hatBase, tilt, new Vector3(1.6f, 0.05f, 1.6f) * R);
-        Part(root, PrimitiveType.Cylinder, hatBlack, hatBase + tilt * Vector3.up * 0.55f * R, tilt, new Vector3(1.05f, 0.55f, 1.05f) * R);
-        Part(root, PrimitiveType.Cylinder, scarfRed, hatBase + tilt * Vector3.up * 0.2f * R, tilt, new Vector3(1.08f, 0.1f, 1.08f) * R);
-        Vector3 hollyAt = hatBase + tilt * (Vector3.up * 0.22f * R + face * 0.52f * R + side * 0.25f * R);
-        Part(root, PrimitiveType.Sphere, holly, hollyAt + side * 0.12f * R, tilt, new Vector3(0.24f, 0.06f, 0.12f) * R);
-        Part(root, PrimitiveType.Sphere, holly, hollyAt - side * 0.12f * R, tilt, new Vector3(0.24f, 0.06f, 0.12f) * R);
-        for (int k = 0; k < 3; k++)
-            Part(root, PrimitiveType.Sphere, Paint(new Color(0.95f, 0.1f, 0.12f), 0.8f, 0.5f),
-                 hollyAt + face * 0.05f * R + Quaternion.AngleAxis(k * 120f, face) * Vector3.up * 0.06f * R, Quaternion.identity, Vector3.one * 0.08f * R);
-
-        // Atkı: boynun etrafında kırmızı-yeşil çizgili halka + sarkan uç
-        float neckY = headY - R * 0.95f;
-        float neckR = Mathf.Max(R * 0.75f, FrontAt(neckY, c, R * 0.12f, R * 0.85f));
-        for (int k = 0; k < 3; k++)
-            Part(root, PrimitiveType.Cylinder, k == 1 ? scarfGreen : scarfRed,
-                 new Vector3(c.x, neckY + (k - 1) * 0.11f * R, c.z), Quaternion.identity, new Vector3(2.12f * neckR, 0.055f * R, 2.12f * neckR));
-        Vector3 tail = new Vector3(c.x, neckY, c.z) + face * neckR * 0.95f + side * neckR * 0.45f;
-        for (int k = 0; k < 4; k++)
-            Part(root, PrimitiveType.Cube, k % 2 == 0 ? scarfRed : scarfGreen,
-                 tail + Vector3.down * (0.2f + k * 0.26f) * R + face * 0.04f * k * R,
-                 Quaternion.LookRotation(face) * Quaternion.Euler(-8f, 0f, 6f), new Vector3(0.38f, 0.26f, 0.08f) * R);
-        // Atkı püskülü
-        Part(root, PrimitiveType.Cube, Paint(new Color(1f, 0.9f, 0.4f), 0.3f),
-             tail + Vector3.down * 1.18f * R + face * 0.14f * R, Quaternion.LookRotation(face), new Vector3(0.38f, 0.1f, 0.06f) * R);
-
-        // Düğmeler: göğüste kömür (sarı parlak kenarlı)
-        for (int k = 0; k < 3; k++)
-        {
-            float y = neckY - R * (0.7f + k * 0.65f);
-            if (y < bb.min.y + bodyH * 0.12f) break;
-            float f = FrontAt(y, c, R * 0.15f, frontFallback);
-            Vector3 p = new Vector3(c.x, y, c.z) + face * (f - 0.02f * R);
-            Part(root, PrimitiveType.Sphere, coal, p, Quaternion.LookRotation(face), new Vector3(0.24f, 0.24f, 0.12f) * R);
-            Part(root, PrimitiveType.Cylinder, gold, p - face * 0.02f * R, Quaternion.LookRotation(face) * Quaternion.Euler(90f, 0f, 0f), new Vector3(0.3f, 0.02f, 0.3f) * R);
+            Transform p = stomp ? legRig : root;
+            float lat = stomp ? kneeLat : otherLat;
+            Vector3 k = stomp ? knee : At(kneeFwd, otherLat, kneeY);
+            Vector3 hip = At(tf + torsoD * 0.1f, lat, hipY + A * 0.07f);
+            Limb(root, red, hip, k, A * 0.11f);                     // uyluk (hep sabit)
+            if (stomp) Part(legRig, PrimitiveType.Sphere, red, k, Quaternion.identity, Vector3.one * A * 0.22f);
+            Vector3 ground = k - up * legLength;
+            Vector3 ankle = ground + up * shoeH * 1.9f;
+            Limb(p, red, k, ankle + up * shoeH * 0.6f, A * 0.095f, false);
+            Part(p, PrimitiveType.Cylinder, red, ankle + up * shoeH * 0.75f, Quaternion.identity, new Vector3(A * 0.22f, shoeH * 0.15f, A * 0.22f)); // paça
+            Limb(p, white, ankle + up * shoeH * 0.6f, ground + up * shoeH * 0.8f, A * 0.075f, false);              // çorap
+            Vector3 sc = ground + up * shoeH * 0.5f + face * A * 0.07f;
+            Part(p, PrimitiveType.Sphere, shoe, sc, look, new Vector3(A * 0.18f, shoeH, A * 0.36f));
+            Part(p, PrimitiveType.Cube, sole, ground + up * shoeH * 0.06f + face * A * 0.07f, look, new Vector3(A * 0.17f, shoeH * 0.12f, A * 0.34f));
+            Part(p, PrimitiveType.Cube, sole, ground + up * shoeH * 0.25f - face * A * 0.07f, look, new Vector3(A * 0.1f, shoeH * 0.5f, A * 0.08f)); // topuk
+            var toe = new GameObject("SivriBurun");
+            toe.transform.SetParent(p, false);
+            Vector3 toeDir = (face + up * 0.35f).normalized;
+            toe.transform.SetPositionAndRotation(sc + face * A * 0.14f, Quaternion.LookRotation(toeDir, up));
+            toe.AddComponent<MeshFilter>().sharedMesh = Cone(shoeH * 0.45f, A * 0.18f, 12);
+            toe.AddComponent<MeshRenderer>().sharedMaterial = shoe;
         }
     }
+
 
     static void Part(Transform parent, PrimitiveType type, Material mat, Vector3 pos, Quaternion rot, Vector3 scale)
     {
@@ -533,6 +587,7 @@ public class DayiFinale : MonoBehaviour
         // Ayak
         leg.rotation = Quaternion.AngleAxis(legAng, legAxis) * legRestRot;
         leg.position = knee;
+        if (legRig) { legRig.position = knee; legRig.rotation = Quaternion.AngleAxis(legAng, legAxis); }
 
         // Kamera + sarsıntı
         shake = Mathf.MoveTowards(shake, 0f, Time.deltaTime * 0.8f);
