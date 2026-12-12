@@ -109,7 +109,7 @@ public static partial class PrototypeSceneBuilder
             {
                 // Kartopu modeliyle aynı ölçekte yerleştir; topun tepesinde modellendiyse (taç gibi) olduğu gibi kalır.
                 root = Normalized(model, "Aksesuar_" + name, center, k);
-                if (!IsSeatedOnBall(root) && !IsWornAroundBall(root)) FitOnTop(root);
+                if (!IsSeatedOnBall(root) && !IsWornAroundBall(root) && !FitAsHeadband(root)) FitOnTop(root);
             }
             else
             {
@@ -142,6 +142,26 @@ public static partial class PrototypeSceneBuilder
         float horiz = new Vector2(b.center.x, b.center.z).magnitude;
         return horiz < 0.35f && b.min.y > -0.65f && b.max.y > 0.45f && b.max.y < 1.6f
                && Mathf.Max(b.size.x, b.size.z) < 2.2f && Mathf.Min(b.size.x, b.size.z) < 1.3f;
+    }
+
+    /// <summary>
+    /// İçinde "Toka" adlı bant olan ama topla aynı ölçekte modellenmemiş aksesuar (ağaç tokası gibi):
+    /// bandı geyik tokasıyla aynı şekilde topu saracak kadar büyüt (genişlik ~1.10, alt uçlar topun yanlarında).
+    /// </summary>
+    static bool FitAsHeadband(GameObject root)
+    {
+        Renderer band = null;
+        foreach (var r in root.GetComponentsInChildren<Renderer>())
+            if (r.name.IndexOf("Toka", System.StringComparison.OrdinalIgnoreCase) >= 0) { band = r; break; }
+        if (!band) return false;
+        var holder = root.transform.GetChild(0);
+        Bounds b = band.bounds;
+        float s = 1.10f / Mathf.Max(0.0001f, Mathf.Max(b.size.x, b.size.z));
+        holder.localScale *= s;
+        holder.localPosition *= s;
+        b = band.bounds;
+        holder.localPosition += new Vector3(-b.center.x, -0.447f - b.min.y, -b.center.z);
+        return true;
     }
 
     /// <summary>Topa göre modellenmemiş aksesuarı tepeye oturt: genişliği ~0.75, tabanı topun tepesine hafif gömülü.</summary>

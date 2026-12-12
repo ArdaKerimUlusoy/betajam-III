@@ -108,6 +108,39 @@ public class NetworkLauncher : MonoBehaviour
             await AuthenticationService.Instance.SignInAnonymouslyAsync();
     }
 
+    /// <summary>
+    /// Yeni oda kurmadan / katılmadan önce temizlik: bu oyuncunun hâlâ üyesi göründüğü eski oturumlardan çık
+    /// ve NetworkManager tamamen kapansın. Yoksa "player is already a member of the lobby",
+    /// "lobby is full" ya da "Failed to start NetworkManager" hataları çıkar.
+    /// </summary>
+    async System.Threading.Tasks.Task CleanupBeforeConnect()
+    {
+        session = null;
+        var leftovers = new List<ISession>(MultiplayerService.Instance.Sessions.Values);
+        foreach (var s in leftovers)
+        {
+            try { await s.LeaveAsync(); }
+            catch (Exception e) { Debug.LogWarning("Eski oturumdan çıkış: " + e.Message); }
+        }
+        if (nm.IsListening && !nm.ShutdownInProgress) nm.Shutdown();
+        float until = Time.realtimeSinceStartup + 5f;
+        while ((nm.ShutdownInProgress || nm.IsListening) && Time.realtimeSinceStartup < until)
+            await System.Threading.Tasks.Task.Delay(50);
+    }
+
+    static bool Has(Exception e, string text) =>
+        e.Message != null && e.Message.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
+
+    /// <summary>Hata mesajını oyuncunun anlayacağı dile çevir.</summary>
+    static string Friendly(Exception e)
+    {
+        if (Has(e, "full")) return "Oda dolu.";
+        if (Has(e, "not found") || Has(e, "404")) return "Bu kodla açık oda bulunamadı. Kodu kontrol et.";
+        if (Has(e, "already a member")) return "Zaten bu odadasın görünüyor, birkaç saniye sonra tekrar dene.";
+        if (Has(e, "Failed to start")) return "Ağ başlatılamadı. Oyunu kapatıp açıp tekrar dene.";
+        return e.Message;
+    }
+
     public async void CreateCodeSession()
     {
         if (busy) return;
@@ -116,16 +149,19 @@ public class NetworkLauncher : MonoBehaviour
         try
         {
             await EnsureSignedIn();
+            await CleanupBeforeConnect();
             PlayerSlots.Clear();
             nm.ConnectionApprovalCallback = Approve;
             nm.NetworkConfig.ConnectionApproval = true;
-            var options = new SessionOptions { MaxPlayers = PlayerSlots.Max }.WithRelayNetwork();
+            // Lobide 2 yedek yer: bağlantısı kopup lobiden düşmemiş "hayalet" üyeler yüzünden gerçek oyuncu
+            // "lobby is full" alıp dışarıda kalmasın. Oyuncu sayısını yine onay (PlayerSlots, en çok 4) sınırlar.
+            var options = new SessionOptions { MaxPlayers = PlayerSlots.Max + 2 }.WithRelayNetwork();
             session = await MultiplayerService.Instance.CreateSessionAsync(options);
             status = "";
         }
         catch (Exception e)
         {
-            status = "Oda kurulamadı: " + e.Message;
+            status = "Oda kurulamadı: " + Friendly(e);
             Debug.LogException(e);
         }
         busy = false;
@@ -137,16 +173,29 @@ public class NetworkLauncher : MonoBehaviour
         if (busy || code.Length == 0) return;
         busy = true;
         status = "Odaya katılınıyor...";
-        try
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            await EnsureSignedIn();
-            session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code);
-            status = "";
-        }
-        catch (Exception e)
-        {
-            status = "Katılılamadı: " + e.Message;
-            Debug.LogException(e);
+            try
+            {
+                await EnsureSignedIn();
+                await CleanupBeforeConnect();
+                session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code);
+                status = "";
+                break;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                // Önceki deneme lobide üyelik bırakmışsa ya da ağ yöneticisi kapanmamışsa: temizleyip bir kez daha dene
+                if (attempt == 0 && (Has(e, "already a member") || Has(e, "Failed to start")))
+                {
+                    status = "Tekrar deneniyor...";
+                    await System.Threading.Tasks.Task.Delay(1500);
+                    continue;
+                }
+                status = "Katılınamadı: " + Friendly(e);
+                break;
+            }
         }
         busy = false;
     }
@@ -162,6 +211,12 @@ public class NetworkLauncher : MonoBehaviour
         }
         if (nm.IsListening) nm.Shutdown();
         status = "";
+    }
+
+    static async void LeaveQuietly(ISession s)
+    {
+        try { await s.LeaveAsync(); }
+        catch (Exception e) { Debug.LogWarning("Oturumdan çıkış: " + e.Message); }
     }
 
     bool ParsePort()
@@ -194,7 +249,11 @@ public class NetworkLauncher : MonoBehaviour
         }
         else if (clientId == nm.LocalClientId || !nm.IsConnectedClient)
         {
+            // Bağlantı koptuysa lobiden de çık: yoksa lobide "hayalet" üye kalır, yeniden katılırken
+            // "already a member" / "lobby is full" hatası çıkar.
+            var s = session;
             session = null;
+            if (s != null) LeaveQuietly(s);
             string reason = nm.DisconnectReason;
             status = string.IsNullOrEmpty(reason) ? "Bağlantı koptu / host bulunamadı." : "Bağlantı reddedildi: " + reason;
         }

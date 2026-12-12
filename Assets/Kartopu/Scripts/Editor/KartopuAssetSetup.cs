@@ -35,7 +35,7 @@ static class KartopuAccessoryAutoBuild
 {
     const string FbxDir = "Assets/Kartopu/Modeller/Aksesuarlar";
     const string PrefabDir = "Assets/Kartopu/Resources/Aksesuarlar";
-    const int FitVersion = 2; // 2: tokalar (geyik, ağaç) topu sarar, küçültülmez
+    const int FitVersion = 3; // 2: tokalar (geyik, ağaç) topu sarar, küçültülmez · 3: ağaç tokası da geyik gibi topu sarar
 
     static KartopuAccessoryAutoBuild()
     {
