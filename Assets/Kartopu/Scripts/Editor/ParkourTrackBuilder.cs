@@ -34,10 +34,15 @@ public static partial class PrototypeSceneBuilder
         new Sec("Rampa",       90, 10f,  0f,     34),
         new Sec("OrmanSol",   170, 10f, -0.28f,  30),
         new Sec("OrmanSag",   170, 10f,  0.28f,  30),
+        new Sec("BuzKale",    140,  9f,  0f,     36),   // buz duvarları: büyük kırar, küçük aradan dolanır
+        new Sec("YolAyrimi",  230,  9f,  0f,     46),   // tünel (sol) / üst yol (sağ)
+        new Sec("Sarkaclar",  170,  8f,  0f,     30),   // sallanan dev kartopları
         new Sec("Tunel",      150,  9f,  0f,     22, tun: true),
         new Sec("BuzGiris",    50, 12f,  0.05f,  22),
         new Sec("BuzUcurum",  170, 13f,  0.16f,  20, noLeft: true),
         new Sec("BuzCikis",    50, 12f,  0f,     24),
+        new Sec("Slalom",     210, 13f,  0f,     34),   // kayak kapıları: içinden geçen hızlanır
+        new Sec("YolAyrimi2", 200, 11f,  0f,     44),   // ters: üst yol (sol) / buzlu tünel (sağ)
         new Sec("DikInis",    200, 16f,  0f,     32),
         new Sec("Bitis",       70,  4f,  0f,     36),
         new Sec("Koy",        260,  1f,  0f,     70),
@@ -110,20 +115,23 @@ public static partial class PrototypeSceneBuilder
         path.widths = pkWidth;
         path.yaws = pkYaw;
         var cps = new List<float>();
-        for (int k = 1; k <= 10; k++) cps.Add(secStart[k] + 3f);
-        cps.Add(secStart[1] + 140f);
-        cps.Add(secStart[7] + 85f);
+        for (int k = 1; k < Sections.Length - 1; k++) cps.Add(secStart[k] + 3f);
+        cps.Add(S("AcikYamac") + 140f);
+        cps.Add(S("BuzUcurum") + 85f);
+        cps.Add(S("Slalom") + 110f);
         cps.Sort();
         path.checkpoints = cps.ToArray();
-        path.finishDistance = secStart[10] + 20f;
+        path.finishDistance = S("Bitis") + 20f;
 
         var zones = new List<SurfaceZone>
         {
             // Orman virajlarının iç tarafı: kısa ama çamurlu kestirme (GDD)
-            new SurfaceZone { from = secStart[3] + 30, to = secStart[3] + 150, latMin = -16, latMax = -6, surface = TrackSurface.Camur },
-            new SurfaceZone { from = secStart[4] + 30, to = secStart[4] + 150, latMin = 6, latMax = 16, surface = TrackSurface.Camur },
+            new SurfaceZone { from = S("OrmanSol") + 30, to = S("OrmanSol") + 150, latMin = -16, latMax = -6, surface = TrackSurface.Camur },
+            new SurfaceZone { from = S("OrmanSag") + 30, to = S("OrmanSag") + 150, latMin = 6, latMax = 16, surface = TrackSurface.Camur },
             // Buz geçidi
-            new SurfaceZone { from = secStart[6], to = secStart[9], latMin = -40, latMax = 40, surface = TrackSurface.Buz },
+            new SurfaceZone { from = S("BuzGiris"), to = End("BuzCikis"), latMin = -40, latMax = 40, surface = TrackSurface.Buz },
+            // İkinci yol ayrımında sağdaki tünel buzlu ve hızlı
+            new SurfaceZone { from = S("YolAyrimi2") + SplitMargin, to = End("YolAyrimi2") - SplitMargin, latMin = 1.6f, latMax = 30, surface = TrackSurface.Buz },
         };
         path.zones = zones.ToArray();
         foreach (var z in zones)
@@ -152,17 +160,27 @@ public static partial class PrototypeSceneBuilder
         var piles = new GameObject("KarYiginlari");
         var boxes = new GameObject("BuffKutulari");
         var decor = new GameObject("Dekor");
-        BuildRamp(root.transform, rampMat, secStart[1] + 205f, 0f, 10f, 6f, 1.4f);            // yamaçta küçük eğlence rampası
-        BuildRamp(root.transform, rampMat, secStart[2] + 25f, 0f, 16f, 7f, 1.9f);             // kütük atlama
-        LogRow(prefabs.kutuk, obstacles.transform, secStart[2] + 41f);
-        BuildRamp(root.transform, rampMat, secStart[9] + 110f, 0f, 16f, 7f, 1.9f);
-        LogRow(prefabs.kutuk, obstacles.transform, secStart[9] + 126f);
+        BuildRamp(root.transform, rampMat, S("AcikYamac") + 205f, 0f, 10f, 6f, 1.4f);        // yamaçta küçük eğlence rampası
+        BuildRamp(root.transform, rampMat, S("Rampa") + 25f, 0f, 16f, 7f, 1.9f);             // kütük atlama
+        LogRow(prefabs.kutuk, obstacles.transform, S("Rampa") + 41f);
+        BuildRamp(root.transform, rampMat, S("DikInis") + 110f, 0f, 16f, 7f, 1.9f);
+        LogRow(prefabs.kutuk, obstacles.transform, S("DikInis") + 126f);
+
+        // ---------- Yeni bölümler: yol ayrımları, sarkaçlar, slalom ----------
+        // Tüneller alçak tavanlı: ilkine Büyük top, ikincisine Dev top sığmaz → üst yola mecbur
+        BuildSplit(root.transform, prefabs, mats, wallMat, tunnelMat, rampMat, "YolAyrimi", tunnelLeft: true,
+                   obstacles.transform, piles.transform, boxes.transform, maxBall: 1.6f);
+        BuildSplit(root.transform, prefabs, mats, wallMat, tunnelMat, rampMat, "YolAyrimi2", tunnelLeft: false,
+                   obstacles.transform, piles.transform, boxes.transform, maxBall: 2.6f);
+        BuildIceCastle(root.transform, mats, "BuzKale", obstacles.transform, piles.transform, prefabs);
+        BuildPendulums(root.transform, mats, "Sarkaclar");
+        BuildSlalom(root.transform, mats, "Slalom");
 
         // ---------- Engeller, kar yığınları, buff kutuları ----------
         PopulateTrack(prefabs, obstacles.transform, piles.transform, boxes.transform, decor.transform);
 
         // ---------- Köy finali ----------
-        BuildVillageField(mats, secStart[11], length);
+        BuildVillageField(mats, S("Koy"), length);
 
         // ---------- Uzak vadi (ufuk boş kalmasın) ----------
         float minY = float.MaxValue;
@@ -672,12 +690,15 @@ public static partial class PrototypeSceneBuilder
     {
         reserved.Clear();
         // Rampa bölgeleri ve buff sıraları boş kalsın
-        reserved.Add(new Vector2(secStart[1] + 210f, 12f));
-        reserved.Add(new Vector2(secStart[2] + 38f, 22f));
-        reserved.Add(new Vector2(secStart[9] + 123f, 22f));
+        reserved.Add(new Vector2(S("AcikYamac") + 210f, 12f));
+        reserved.Add(new Vector2(S("Rampa") + 38f, 22f));
+        reserved.Add(new Vector2(S("DikInis") + 123f, 22f));
+        // Yol ayrımları, sarkaçlar ve slalom kendi içeriğini kurar: rastgele engel serpilmesin
+        foreach (var n in new[] { "YolAyrimi", "Sarkaclar", "Slalom", "YolAyrimi2", "BuzKale" })
+            reserved.Add(new Vector2((S(n) + End(n)) * 0.5f, (End(n) - S(n)) * 0.5f));
 
-        float[] buffRows = { secStart[1] + 120f, secStart[2] + 75f, secStart[3] + 110f, secStart[5] + 75f,
-                             secStart[7] + 40f, secStart[9] + 60f, secStart[9] + 170f };
+        float[] buffRows = { S("AcikYamac") + 120f, S("Rampa") + 75f, S("OrmanSol") + 110f, S("Sarkaclar") + 15f, S("Tunel") + 75f,
+                             S("BuzUcurum") + 40f, S("Slalom") + 8f, S("DikInis") + 60f, S("DikInis") + 170f };
         foreach (float d in buffRows)
         {
             reserved.Add(new Vector2(d, 6f));
@@ -687,14 +708,14 @@ public static partial class PrototypeSceneBuilder
         }
 
         // 1) Açık yamaç
-        float a0 = secStart[1] + 15f, a1 = secStart[2];
+        float a0 = S("AcikYamac") + 15f, a1 = End("AcikYamac");
         Scatter(p.tas, obstacles, 28, a0, a1, 2f, 0.8f, 1.3f);
         Scatter(p.kaya, obstacles, 7, a0 + 40f, a1, 3f, 0.8f, 1.2f);
         Scatter(p.yigin, piles, 8, a0, a1, 4f, 0.9f, 1.2f);
         for (int i = 0; i < 8; i++) { float d = R(a0, a1); if (IsFree(d)) Put(p.agac, obstacles, d, (i % 2 == 0 ? -1 : 1) * (Width(d) * 0.5f - R(2f, 4f)), R(0.9f, 1.2f), false); }
 
         // 2) Orman (S virajları): slalom ağaçlar + yığınlar ağaçların dibinde (risk-ödül)
-        float o0 = secStart[3], o1 = secStart[5];
+        float o0 = S("OrmanSol"), o1 = End("OrmanSag");
         int side = 1;
         for (float d = o0 + 12f; d < o1 - 8f; d += R(11f, 16f))
         {
@@ -708,18 +729,18 @@ public static partial class PrototypeSceneBuilder
         Scatter(p.kaya, obstacles, 5, o0, o1, 3f, 0.8f, 1.1f);
 
         // 3) Tünel
-        float t0 = secStart[5] + 10f, t1 = secStart[6] - 10f;
+        float t0 = S("Tunel") + 10f, t1 = End("Tunel") - 10f;
         Scatter(p.tas, obstacles, 7, t0, t1, 2f, 0.8f, 1.2f);
         Scatter(p.kaya, obstacles, 3, t0, t1, 3f, 0.8f, 1f);
         Scatter(p.yigin, piles, 2, t0, t1, 4f, 0.8f, 1f);
 
         // 4) Buz geçidi (az engel; asıl tehlike kayma ve uçurum)
-        float b0 = secStart[6], b1 = secStart[9];
+        float b0 = S("BuzGiris"), b1 = End("BuzCikis");
         Scatter(p.tas, obstacles, 6, b0, b1, 2.5f, 0.8f, 1.1f);
         Scatter(p.kaya, obstacles, 4, b0 + 30f, b1, 3.5f, 0.8f, 1f);
 
         // 5) Dik iniş
-        float d0 = secStart[9] + 10f, d1 = secStart[10] - 5f;
+        float d0 = S("DikInis") + 10f, d1 = End("DikInis") - 5f;
         Scatter(p.kaya, obstacles, 10, d0, d1, 3f, 0.8f, 1.2f);
         Scatter(p.tas, obstacles, 16, d0, d1, 2f, 0.8f, 1.3f);
         Scatter(p.yigin, piles, 4, d0, d1, 4f, 0.9f, 1.2f);
@@ -734,7 +755,7 @@ public static partial class PrototypeSceneBuilder
         {
             int i = Idx(d, out _);
             if (pkTunnel[i]) continue;
-            bool forest = d >= secStart[3] && d < secStart[5];
+            bool forest = d >= S("OrmanSol") && d < End("OrmanSag");
             int rows = forest ? 2 : 1;
             foreach (int s in new[] { -1, 1 })
             {

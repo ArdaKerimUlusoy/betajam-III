@@ -16,6 +16,16 @@
     background:linear-gradient(180deg,#B9CDEA 0%,#CFE0F5 45%,#EAF1FB 100%); }
   .screen { position:fixed; inset:0; display:none; z-index:2; }
   .screen.on { display:flex; }
+  /* Oyundan gelen titreşimde kısa parlama ve büyük ipucu yazısı (ör. yutulunca "SALLA!") */
+  #flash { position:fixed; inset:0; pointer-events:none; z-index:9; opacity:0;
+    box-shadow: inset 0 0 0 10px rgba(242,185,80,.95), inset 0 0 90px rgba(255,255,255,.7); }
+  #flash.on { animation: flash .35s ease-out; }
+  @keyframes flash { 0% { opacity:1 } 100% { opacity:0 } }
+  #hint { position:fixed; left:0; right:0; top:50%; transform:translateY(-50%) scale(.6); text-align:center;
+    font-size:min(22vw,150px); line-height:1; pointer-events:none; z-index:10; opacity:0;
+    -webkit-text-stroke: 6px #23345C; paint-order: stroke fill; transition: opacity .15s, transform .15s; }
+  #hint.on { opacity:1; transform:translateY(-50%) scale(1); animation: shakeHint .3s infinite; }
+  @keyframes shakeHint { 0%,100% { margin-left:0 } 25% { margin-left:-10px } 75% { margin-left:10px } }
 
   /* Arka plan: tepeler, çamlar, kar yağışı */
   #scene { position:fixed; inset:0; z-index:0; pointer-events:none; }
@@ -131,6 +141,8 @@
   <div id="msg"></div>
 </div>
 
+<div id="flash"></div>
+<div id="hint"></div>
 <div id="pad" class="screen">
   <div class="lights" id="lights"></div>
   <button id="buff" class="btn">
@@ -215,6 +227,8 @@
   window.addEventListener("orientationchange", () => setTimeout(updateRotation, 200));
   updateRotation();
 
+  let shakes = 0, lastShake = 0, hintTimer = 0;
+
   function onMotion(e) {
     const a = e.accelerationIncludingGravity;
     if (!a || a.x == null) return;
@@ -226,6 +240,9 @@
     const sy = x * Math.sin(r) + y * Math.cos(r);
     const len = Math.hypot(sx, sy, z) || 1;
     grav = { x: sx / len, y: sy / len, z: z / len };
+    // Sallama: ivme yerçekiminden çok saparsa bir "silkeleme" say (yutulunca kurtulmak için)
+    const now = performance.now();
+    if (Math.abs(len - 9.81) > 11 && now - lastShake > 140) { shakes++; lastShake = now; }
     if (needCal) calibrate();
   }
 
@@ -264,7 +281,7 @@
       $("dot").style.top = (60 - throttle * 58) + "px";
     }
     if (ws && ws.readyState === 1)
-      ws.send(JSON.stringify({ type: "input", s: +steer.toFixed(3), t: +throttle.toFixed(3), f: fire, b: buff }));
+      ws.send(JSON.stringify({ type: "input", s: +steer.toFixed(3), t: +throttle.toFixed(3), f: fire, b: buff, k: shakes }));
   }
 
   // ---------- Bağlantı ----------
@@ -295,6 +312,8 @@
       if (m.type === "ok") startPad();
       else if (m.type === "error") msg(m.message);
       else if (m.type === "gameLeft") msg("Oyun kapandı.");
+      else if (m.type === "buzz") { if (navigator.vibrate) navigator.vibrate(m.p); flashPad(); }
+      else if (m.type === "hint") showHint(m.text, m.ms, m.color);
     };
     ws.onclose = () => { stopPad(); if (!$("msg").textContent) msg("Bağlantı koptu."); };
     ws.onerror = () => msg("Sunucuya ulaşılamadı.");
@@ -318,6 +337,21 @@
     document.body.classList.remove("playing");
     show("join");
     try { wakeLock?.release(); } catch {}
+  }
+
+  // Oyundan gelen titreşim: iPhone titreşmediği için ekran da kısa bir an parlar.
+  function flashPad() {
+    const f = $("flash");
+    f.classList.remove("on"); void f.offsetWidth; f.classList.add("on");
+  }
+
+  function showHint(text, ms, color) {
+    const h = $("hint");
+    clearTimeout(hintTimer);
+    h.textContent = text || "";
+    h.style.color = color || "#fff";
+    h.classList.toggle("on", !!text);
+    if (text && ms > 0) hintTimer = setTimeout(() => h.classList.remove("on"), ms);
   }
 
   function show(id) {

@@ -42,6 +42,12 @@ public class SnowballCamera : MonoBehaviour
     /// <summary>Kamerayı salla (0.1 hafif, 1 sert). Sadece takip edilen top için çağrılmalı.</summary>
     public void AddShake(float amount) => shake = Mathf.Min(1f, shake + amount);
 
+    float fovKick;
+    /// <summary>Anlık görüş açısı vuruşu (derece), kendiliğinden söner. Buff kullanınca "fırlama" hissi.</summary>
+    public void FovKick(float degrees) => fovKick = Mathf.Max(fovKick, degrees);
+    /// <summary>Süren ek görüş açısı (Turbo boyunca).</summary>
+    [System.NonSerialized] public float extraFov;
+
     void Start()
     {
         cam = GetComponent<Camera>();
@@ -62,10 +68,81 @@ public class SnowballCamera : MonoBehaviour
         LookAtTarget();
     }
 
+    // ---------------- Yarış başı kamera turu ----------------
+
+    float introT, introDur;
+    bool introActive;
+    Vector3 introEndOffset;
+    public bool IntroPlaying => introActive;
+
+    /// <summary>
+    /// Geri sayımdan önce: kamera pistin ilerisinden yüksekten başlar, pistin üstünden süzülerek oyunculara iner,
+    /// sonra topun etrafında dönüp arkasına yerleşir.
+    /// </summary>
+    public void PlayIntro(float seconds)
+    {
+        if (!target || !TrackPath.Instance || seconds < 0.5f) return;
+        introDur = seconds;
+        introT = 0f;
+        introActive = true;
+    }
+
+    public void StopIntro()
+    {
+        if (!introActive) return;
+        introActive = false;
+        if (!target) return;
+        smoothedForward = target.Forward;
+        smoothPosition = transform.position;
+    }
+
+    void UpdateIntro(float dt)
+    {
+        var path = TrackPath.Instance;
+        introT += dt;
+        float k = introT / introDur;
+        if (k >= 1f || !path) { StopIntro(); return; }
+
+        Vector3 ball = target.transform.position;
+        Vector3 focus = ball + Vector3.up * 1f;
+        float d0 = path.Progress(ball);
+        const float split = 0.72f;
+        if (k < split)
+        {
+            float a = Mathf.SmoothStep(0f, 1f, k / split);
+            float d = Mathf.Lerp(d0 + 260f, d0 + 14f, a);
+            Vector3 p = path.PointAt(d);
+            Vector3 ahead = path.PointAt(d + 2f) - p;
+            Vector3 right = Vector3.Cross(Vector3.up, ahead.sqrMagnitude > 0.0001f ? ahead.normalized : Vector3.forward);
+            Vector3 pos = p + Vector3.up * Mathf.Lerp(40f, 7f, a) + right * Mathf.Sin(a * Mathf.PI) * 16f;
+            transform.position = pos;
+            // Önce pistin aşağısına (gelecek yola), sonra oyunculara bak
+            Vector3 lookDown = path.PointAt(d + 40f);
+            transform.rotation = Quaternion.LookRotation(Vector3.Lerp(lookDown, focus, Mathf.SmoothStep(0f, 1f, a * 1.3f)) - pos, Vector3.up);
+            introEndOffset = pos - ball;
+            cam.fieldOfView = baseFov + 6f;
+        }
+        else
+        {
+            // Topun etrafında dönerek normal takip konumuna in
+            float b = Mathf.SmoothStep(0f, 1f, (k - split) / (1f - split));
+            smoothedForward = target.Forward;
+            Vector3 endOffset = DesiredPosition() - ball;
+            Vector3 off = Vector3.Slerp(introEndOffset, endOffset, b);
+            transform.position = ball + off;
+            Quaternion from = Quaternion.LookRotation(focus - transform.position, Vector3.up);
+            Vector3 normalLook = ball + Vector3.up * lookHeight * SizeScale + smoothedForward * lookAhead;
+            Quaternion to = Quaternion.LookRotation(normalLook - transform.position, Vector3.up);
+            transform.rotation = Quaternion.Slerp(from, to, b);
+            cam.fieldOfView = Mathf.Lerp(baseFov + 6f, baseFov, b);
+        }
+    }
+
     void LateUpdate()
     {
         if (!target) return;
         float dt = Time.deltaTime;
+        if (introActive) { UpdateIntro(dt); return; }
 
         smoothedForward = Vector3.Slerp(smoothedForward, target.Forward, 1f - Mathf.Exp(-rotationSharpness * dt));
         smoothPosition = Vector3.Lerp(smoothPosition, DesiredPosition(), 1f - Mathf.Exp(-positionSharpness * dt));
@@ -83,7 +160,10 @@ public class SnowballCamera : MonoBehaviour
 
         float t = Mathf.Clamp01(target.Speed / Mathf.Max(0.01f, target.baseMaxSpeed));
         float sizeT = Mathf.InverseLerp(1f, 3f, target.CurrentSize);
-        cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, baseFov + maxFovBoost * t + sizeFovBoost * sizeT, 1f - Mathf.Exp(-3f * dt));
+        fovKick = Mathf.MoveTowards(fovKick, 0f, dt * 18f);
+        float goal = baseFov + maxFovBoost * t + sizeFovBoost * sizeT + extraFov + fovKick;
+        float rate = fovKick > 0.01f ? 14f : 3f; // vuruşta hızlı aç, sonra yumuşak dön
+        cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, goal, 1f - Mathf.Exp(-rate * dt));
     }
 
     float SizeScale => Mathf.Lerp(1f, target.CurrentSize, sizeInfluence);
@@ -91,7 +171,15 @@ public class SnowballCamera : MonoBehaviour
     Vector3 DesiredPosition()
     {
         float s = SizeScale;
-        return target.transform.position - smoothedForward * distance * s + Vector3.up * height * s;
+        Vector3 p = target.transform.position;
+        float h = height * s;
+        // Alçak tavanlı tünel: kamera tavanın üstüne çıkmasın, topun hemen arkasına insin
+        if (Physics.Raycast(p, Vector3.up, out RaycastHit hit, h + target.Radius + 0.6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            float room = Mathf.Max(0.15f, hit.distance - 0.35f);
+            if (room < h) { s *= Mathf.Lerp(0.8f, 1f, room / h); h = room; }
+        }
+        return p - smoothedForward * distance * s + Vector3.up * h;
     }
 
     void LookAtTarget()

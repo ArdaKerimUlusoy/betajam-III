@@ -259,7 +259,7 @@ public class SnowballFX : MonoBehaviour
     {
         // Boyut ağdan yumuşakça geldiği için "ani düşüşü" birikimli algılıyoruz.
         float size = radius * 2f;
-        if (Time.time < ignoreShrinkUntil) { refSize = size; return; }
+        if (Time.time < ignoreShrinkUntil || ball.Held) { refSize = size; return; }
         if (size > refSize) refSize = size;
         else if (size < refSize * 0.97f)
         {
@@ -270,6 +270,7 @@ public class SnowballFX : MonoBehaviour
             SnowFX.Chunks(p, radius, Mathf.RoundToInt(Mathf.Lerp(8f, 30f, Mathf.Clamp01(drop * 6f))));
             Play(SoundBank.Sfx.Hit, Mathf.Clamp01(0.5f + drop * 4f));
             if (IsCameraTarget) SnowballCamera.Main.AddShake(Mathf.Clamp(0.3f + drop * 3f, 0.3f, 1f));
+            PhoneHaptics.Buzz(ball, drop > 0.07f ? PhoneHaptics.Crash : PhoneHaptics.Bump);
         }
     }
 

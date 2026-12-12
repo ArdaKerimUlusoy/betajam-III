@@ -18,6 +18,7 @@ public class SnowballKeyboardInput : MonoBehaviour
     SnowballNetwork net;   // online prefab'da var, çevrimdışı sahnede yok
     SnowballThrower thrower;
     SnowballBuffs buffs;
+    SnowballSwallow swallow;
 
     void Awake()
     {
@@ -28,6 +29,12 @@ public class SnowballKeyboardInput : MonoBehaviour
         buffs = GetComponent<SnowballBuffs>();
         if (!buffs) buffs = gameObject.AddComponent<SnowballBuffs>();
         if (!GetComponent<SnowballFX>()) gameObject.AddComponent<SnowballFX>();
+        if (!GetComponent<BuffFX>()) gameObject.AddComponent<BuffFX>();
+        if (!GetComponent<SnowballFace>()) gameObject.AddComponent<SnowballFace>();
+        if (!GetComponent<GrowthFX>()) gameObject.AddComponent<GrowthFX>();
+        if (!GetComponent<PhoneHaptics>()) gameObject.AddComponent<PhoneHaptics>();
+        swallow = GetComponent<SnowballSwallow>();
+        if (!swallow) swallow = gameObject.AddComponent<SnowballSwallow>();
         if (!GetComponent<SnowballCosmetics>()) gameObject.AddComponent<SnowballCosmetics>();
     }
 
@@ -75,12 +82,14 @@ public class SnowballKeyboardInput : MonoBehaviour
         bool direct = online && net.PhoneDirect;
         if (phone != null && phone.FirePressed && !direct) fire = true;
         if (phone != null && phone.BuffPressed && !direct) useBuff = true;
+        int shakes = phone != null && !direct ? phone.Shakes : 0;
 
         if (online)
         {
             net.SubmitInput(steer, throttle);
             if (fire) net.RequestThrowRpc();
             if (useBuff) net.RequestUseBuffRpc();
+            if (shakes > 0) net.RequestStruggleRpc(shakes);
             if (!debugKeys) return;
             if (reset) net.RequestResetRpc();
             if (grow) net.RequestGrowRpc(0.15f);
@@ -89,6 +98,13 @@ public class SnowballKeyboardInput : MonoBehaviour
         }
 
         ball.SetInput(steer, throttle);
+        if (swallow.IsCaptive)
+        {
+            // Yutulmuşken: sallamak ve tuşlar kurtulmaya çalışmak demek
+            int n = shakes + (fire ? 1 : 0) + (useBuff ? 1 : 0);
+            if (n > 0) swallow.ServerStruggle(n);
+            return;
+        }
         if (fire) thrower.TryThrow();
         if (useBuff) buffs.Use();
         if (!debugKeys) return;

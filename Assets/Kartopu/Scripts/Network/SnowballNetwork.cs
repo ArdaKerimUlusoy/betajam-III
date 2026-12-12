@@ -36,6 +36,10 @@ public class SnowballNetwork : NetworkBehaviour
     readonly NetworkVariable<bool> phoneOn = new NetworkVariable<bool>(
         false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
 
+    // Yutma: beni yutan topun yuvası (-1 = yok) ve kurtulma ilerlemesi (sunucu yazar)
+    readonly NetworkVariable<sbyte> captorSlot = new NetworkVariable<sbyte>(-1);
+    readonly NetworkVariable<byte> struggle = new NetworkVariable<byte>(0);
+
     // Köyde eriyip yok oldu mu? (sunucu yazar)
     readonly NetworkVariable<bool> consumed = new NetworkVariable<bool>(false);
 
@@ -100,6 +104,7 @@ public class SnowballNetwork : NetworkBehaviour
         bool active = rp.IsActive(0.6f);
         if (phoneDirect.Value != active) phoneDirect.Value = active;
         while (rp.pendingFire > 0) { rp.pendingFire--; if (active) ServerThrow(); }
+        if (rp.pendingShake > 0) { if (active) swallow.ServerStruggle(rp.pendingShake); rp.pendingShake = 0; }
         while (rp.pendingBuff > 0) { rp.pendingBuff--; if (active) ServerUseBuff(); }
     }
 
@@ -113,6 +118,7 @@ public class SnowballNetwork : NetworkBehaviour
     SnowballThrower thrower;
     SnowballBuffs buffs;
     SnowballCosmetics cosmetics;
+    SnowballSwallow swallow;
     NetworkTransform netTransform;
     Rigidbody rb;
     Renderer visualRenderer;
@@ -131,6 +137,9 @@ public class SnowballNetwork : NetworkBehaviour
         if (!GetComponent<SnowballFX>()) gameObject.AddComponent<SnowballFX>();
         cosmetics = GetComponent<SnowballCosmetics>();
         if (!cosmetics) cosmetics = gameObject.AddComponent<SnowballCosmetics>();
+        if (!GetComponent<PhoneHaptics>()) gameObject.AddComponent<PhoneHaptics>();
+        swallow = GetComponent<SnowballSwallow>();
+        if (!swallow) swallow = gameObject.AddComponent<SnowballSwallow>();
         if (ball.visual) visualRenderer = ball.visual.GetComponentInChildren<Renderer>();
     }
 
@@ -215,9 +224,15 @@ public class SnowballNetwork : NetworkBehaviour
             speed.Value = ball.Speed;
             heldBuff.Value = (byte)buffs.Held;
             buffEffects.Value = (byte)buffs.Effects;
+            var cap = swallow.Captor ? swallow.Captor.GetComponent<SnowballNetwork>() : null;
+            sbyte cs = (sbyte)(cap ? cap.Slot : -1);
+            if (captorSlot.Value != cs) captorSlot.Value = cs;
+            byte st = (byte)Mathf.RoundToInt(swallow.Struggle01 * 255f);
+            if (struggle.Value != st) struggle.Value = st;
         }
         else
         {
+            swallow.ApplyRemote(captorSlot.Value, struggle.Value / 255f);
             ball.ApplyRemoteState(size.Value, heading.Value, speed.Value);
             if (ball.Consumed != consumed.Value) ball.SetConsumed(consumed.Value);
             buffs.SetRemoteState((BuffType)heldBuff.Value, (BuffEffect)buffEffects.Value);
@@ -237,6 +252,7 @@ public class SnowballNetwork : NetworkBehaviour
     {
         if (IsServer) villagePoints.Value = 0;
         if (!IsServer) return;
+        swallow.ResetState();
         ball.ResetBall();
         if (netTransform) netTransform.Teleport(transform.position, transform.rotation, transform.localScale);
     }
@@ -271,6 +287,7 @@ public class SnowballNetwork : NetworkBehaviour
     {
         if (RaceManager.Instance && !RaceManager.Instance.InputAllowed) return; // geri sayımda atış yok
         if (RaceManager.Instance && RaceManager.Instance.HasFinished(slot.Value)) return; // bitirdiysem atış yok
+        if (swallow.IsCaptive) { swallow.ServerStruggle(); return; } // yutulmuşken tuş = debelenme
         thrower.TryThrow();
     }
 
@@ -297,6 +314,10 @@ public class SnowballNetwork : NetworkBehaviour
     [Rpc(SendTo.NotServer)]
     void EndThrowRpc(int id, Vector3 position, bool hit) => thrower.EndVisual(id, position, hit);
 
+    /// <summary>Sahip: telefonu salladım (host telefonumu doğrudan almıyorsa).</summary>
+    [Rpc(SendTo.Server)]
+    public void RequestStruggleRpc(int count) => swallow.ServerStruggle(Mathf.Clamp(count, 1, 4));
+
     // ---------------- Buff ----------------
 
     [Rpc(SendTo.Server)]
@@ -307,6 +328,7 @@ public class SnowballNetwork : NetworkBehaviour
         var race = RaceManager.Instance;
         if (race && !race.InputAllowed) return;
         if (race && race.HasFinished(slot.Value)) return;
+        if (swallow.IsCaptive) { swallow.ServerStruggle(); return; }
         buffs.Use();
     }
 
@@ -335,10 +357,8 @@ public class SnowballNetwork : NetworkBehaviour
     {
         if (cosmetics) cosmetics.SetSlot(s); // aksesuar (taç vb.)
         if (!visualRenderer) return;
-        Color c = s >= 0 && s < PlayerSlots.Colors.Length
-            ? Color.Lerp(Color.white, PlayerSlots.Colors[s], tint)
-            : Color.white;
-        visualRenderer.material.color = c;
+        // Kartopu bembeyaz; oyuncu rengi altındaki ışıkta, isim etiketinde ve göstergelerde.
+        visualRenderer.material.color = Color.white;
     }
 
     void OnGUI()

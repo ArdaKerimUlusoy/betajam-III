@@ -49,6 +49,8 @@ public class SnowballThrower : MonoBehaviour
     public float homingBuffLifetime = 4f;
     /// <summary>Yetkili tarafta atış bitince: (id, konum, isabet etti mi).</summary>
     public event Action<int, Vector3, bool> Ended;
+    /// <summary>Herhangi bir atılan kar bitti (her makinede): atan, yer, isabet mi. Geri bildirim için.</summary>
+    public static event Action<SnowballThrower, Vector3, bool> AnyEnded;
 
     [Header("Zemin takibi")]
     [Tooltip("Kar zeminden bu yükseklikte uçar (yokuşta da yere paralel gider).")]
@@ -314,6 +316,7 @@ public class SnowballThrower : MonoBehaviour
         SnowFX.Burst(position, hit ? 1f : 0.5f, hit ? 30 : 12);
         SoundBank.Play(SoundBank.Sfx.Splat, position, hit ? 1f : 0.5f);
         if (raiseEvent) Ended?.Invoke(p.id, position, hit);
+        AnyEnded?.Invoke(this, position, hit);
     }
 
     Vector3 GetVelocity()

@@ -303,9 +303,10 @@ public partial class GameUI
         else buffHint.text = held == BuffType.Yok ? "Kutulardan buff topla" : "Q · telefonda BUFF  —  " + BuffHints[(int)held];
         if (held != lastHeld)
         {
-            if (held != BuffType.Yok) { Toast("Buff aldın: " + SnowballBuffs.Names[(int)held], bc); buffPill.localScale = Vector3.one * 1.15f; }
+            if (held != BuffType.Yok && lastHeld == BuffType.Yok) StartRoulette(); // yeni buff: rulet
             lastHeld = held;
         }
+        if (held != BuffType.Yok) UpdateRoulette(held);
         buffPill.localScale = Vector3.Lerp(buffPill.localScale, Vector3.one, Time.deltaTime * 8f);
 
         // ---- Kar atma
@@ -374,6 +375,7 @@ public partial class GameUI
         spectateHint.text = watching ? (spec.CandidateCount > 1 ? "A / D: oyuncu değiştir  •  telefonda ATEŞ: sonraki" : "Son oyuncu bekleniyor") : "";
 
         UpdateNameTags(ball);
+        UpdateFeedback(ball);
     }
 
     static string EffectNames(BuffEffect fx)

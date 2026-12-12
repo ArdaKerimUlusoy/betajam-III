@@ -14,6 +14,7 @@ public class SnowballCosmetics : MonoBehaviour
 
     SnowballController ball;
     GameObject accessory;
+    SnowballFace face;
     int shownSlot = -2;
 
     public static GameObject[] Catalog
@@ -52,6 +53,8 @@ public class SnowballCosmetics : MonoBehaviour
 
     void LateUpdate()
     {
-        if (accessory) accessory.transform.rotation = Quaternion.Euler(0f, ball.Heading, 0f);
+        if (!face) face = GetComponent<SnowballFace>();
+        // Yüz varsa aksesuar yüzle aynı yöne bakar (taç/şapka yüze göre dursun)
+        if (accessory) accessory.transform.rotation = Quaternion.Euler(0f, face ? face.Yaw : ball.Heading, 0f);
     }
 }

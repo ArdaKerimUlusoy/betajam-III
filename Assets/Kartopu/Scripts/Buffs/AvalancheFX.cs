@@ -12,9 +12,13 @@ public class AvalancheFX : MonoBehaviour
     Vector3 startOffset;
     Material mat, tint;
 
+    /// <summary>Bir çığ yola çıktı (her makinede): hedefi. Geri bildirim için ("ÇIĞ GELİYOR!").</summary>
+    public static event System.Action<Transform> Spawned;
+
     public static void Spawn(Transform target)
     {
         if (!target) return;
+        Spawned?.Invoke(target);
         var go = new GameObject("CigDalgasi");
         var fx = go.AddComponent<AvalancheFX>();
         fx.Init(target);

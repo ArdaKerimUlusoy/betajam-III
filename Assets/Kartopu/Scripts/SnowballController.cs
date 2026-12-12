@@ -123,6 +123,50 @@ public class SnowballController : MonoBehaviour
     /// <summary>Sahnedeki tüm toplar (kar atma hedefi bulmak için).</summary>
     public static readonly List<SnowballController> All = new List<SnowballController>();
 
+    /// <summary>Başka bir top tarafından yutuldu mu? (fizik durur, yutan top taşır)</summary>
+    public bool Held { get; private set; }
+    /// <summary>Yutan top içindekini taşırken azami hızı bununla çarpılır.</summary>
+    [NonSerialized] public float carryMultiplier = 1f;
+    /// <summary>Başka bir topa değdi (yalnızca fiziğin çalıştığı yerde).</summary>
+    public event Action<SnowballController> BallTouched;
+    /// <summary>Anlık hız (yutulan topu fırlatırken yutanın hızı lazım).</summary>
+    public Vector3 CurrentVelocity => Velocity;
+
+    float growthCap = float.MaxValue, growthCapUntil = -1f;
+
+    /// <summary>Kısa süre boyunca bu boyutun üstüne büyüme (alçak tavanlı tünelin içi her karede çağırır).</summary>
+    public void CapGrowth(float cap)
+    {
+        growthCap = cap;
+        growthCapUntil = Time.time + 0.25f;
+    }
+
+    float GrowthLimit => Time.time < growthCapUntil ? Mathf.Min(maxSize, Mathf.Max(minSize, growthCap)) : maxSize;
+
+    /// <summary>Yutuldu/çıktı: çarpışma kapanır, sunucuda fizik durur (konumu yutan top verir).</summary>
+    public void SetHeld(bool on)
+    {
+        if (Held == on) return;
+        Held = on;
+        col.enabled = !on;
+        if (IsRemote) return;
+        if (on)
+        {
+            Velocity = Vector3.zero;
+            rb.isKinematic = true;
+            steer = throttle = 0f;
+        }
+        else if (!Consumed) rb.isKinematic = false;
+    }
+
+    /// <summary>Yutulmuşken konumu yutan top belirler.</summary>
+    public void MoveHeld(Vector3 position)
+    {
+        if (IsRemote || !Held) return;
+        rb.position = position;
+        transform.position = position;
+    }
+
     /// <summary>Yavaşlama etkisi (engel/isabet) sürüyor mu?</summary>
     public bool IsSlowed => slowTimer > 0f;
 
@@ -204,6 +248,15 @@ public class SnowballController : MonoBehaviour
     {
         if (IsRemote || Consumed) return;
         float dt = Time.fixedDeltaTime;
+        if (Held)
+        {
+            // Yutulmuş: hareket yok, sadece boyut (kar yutana geçtikçe küçülür)
+            CurrentSize = Mathf.Lerp(CurrentSize, TargetSize, 1f - Mathf.Exp(-sizeLerpSpeed * dt));
+            ApplyScale();
+            UpdateTier();
+            Speed = 0f;
+            return;
+        }
         float k = 1f - Mathf.Exp(-inputResponse * dt);
         steer = Mathf.Lerp(steer, autopilot ? 0f : steerInput, k);
         throttle = Mathf.Lerp(throttle, autopilot ? 0f : throttleInput, k);
@@ -250,6 +303,7 @@ public class SnowballController : MonoBehaviour
         {
             float maxSpeed = baseMaxSpeed * maxSpeedBySize.Evaluate(CurrentSize);
             if (slowTimer > 0f) maxSpeed *= slowMultiplier;
+            maxSpeed *= carryMultiplier;
             if (piles.Count > 0) maxSpeed *= PileSpeedFactor();
             if (bf) maxSpeed *= bf.SpeedMultiplier;
             if (Surface == TrackSurface.Buz) maxSpeed *= 1.2f;      // GDD: buzda hız artar
@@ -291,8 +345,8 @@ public class SnowballController : MonoBehaviour
             float mult = growthMultiplier * PileMultiplier() * (bf ? bf.GrowthMultiplier : 1f);
             if (Surface == TrackSurface.Camur)
                 TargetSize = Mathf.Max(minSize, TargetSize - 0.12f * dt); // GDD: çamurda sürekli erime
-            else if (TargetSize < maxSize && !autopilot) // köyde (otomatik pilot) büyümez, yıktıkça erir
-                TargetSize = Mathf.Min(maxSize, TargetSize + growthPerMeter * mult * dist);
+            else if (TargetSize < GrowthLimit && !autopilot) // köyde (otomatik pilot) büyümez, yıktıkça erir
+                TargetSize = Mathf.Min(GrowthLimit, TargetSize + growthPerMeter * mult * dist);
         }
 
         float prevSize = CurrentSize;
@@ -317,7 +371,12 @@ public class SnowballController : MonoBehaviour
     /// <summary>Hedef boyutu yüzde olarak küçült (0.08 = %8, kar atma).</summary>
     public void Shrink(float fraction) => SetSize(TargetSize * (1f - fraction));
 
-    public void SetSize(float size) => TargetSize = Mathf.Clamp(size, minSize, maxSize);
+    public void SetSize(float size)
+    {
+        // Alçak tavanlı tünelde dışarıdan büyütme (yığın, buff, yutma) de tavanı geçmesin; küçülme serbest.
+        if (size > TargetSize) size = Mathf.Min(size, Mathf.Max(TargetSize, GrowthLimit));
+        TargetSize = Mathf.Clamp(size, minSize, maxSize);
+    }
 
     /// <summary>
     /// Yavaşlat: hız anında speedKeep ile çarpılır, duration boyunca azami hız da düşük kalır.
@@ -341,7 +400,10 @@ public class SnowballController : MonoBehaviour
 
     void OnCollisionEnter(Collision collision)
     {
-        if (IsRemote) return;
+        if (IsRemote || Held) return;
+        var otherBall = collision.collider.GetComponentInParent<SnowballController>();
+        if (otherBall && otherBall != this) BallTouched?.Invoke(otherBall);
+        if (Held) return; // değdiği top bizi yuttuysa çarpma sayılmasın
         float before = TargetSize;
         var obstacle = collision.collider.GetComponentInParent<Obstacle>();
         if (obstacle) obstacle.HandleHit(this);
@@ -399,6 +461,18 @@ public class SnowballController : MonoBehaviour
         if (IsRemote) return;
         Vector3 v = Velocity;
         Velocity = new Vector3(v.x * keep, v.y, v.z * keep);
+    }
+
+    /// <summary>Topu verilen yöne çevir ve bu hızla o yöne savur (tünel ağzından sekmek gibi).</summary>
+    public void Deflect(Vector3 direction, float speed)
+    {
+        if (IsRemote || Held) return;
+        direction.y = 0f;
+        if (direction.sqrMagnitude < 0.0001f) return;
+        direction.Normalize();
+        heading = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+        Vector3 v = Velocity;
+        Velocity = direction * speed + Vector3.up * Mathf.Max(0f, v.y);
     }
 
     /// <summary>Anlık itiş (Turbo).</summary>
@@ -461,6 +535,9 @@ public class SnowballController : MonoBehaviour
 
     public void ResetBall()
     {
+        SetHeld(false);
+        carryMultiplier = 1f;
+        growthCapUntil = -1f;
         SetConsumed(false);
         autopilot = false;
         lastGroundedProgress = 0f;

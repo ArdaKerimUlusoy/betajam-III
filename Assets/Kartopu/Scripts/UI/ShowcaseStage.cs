@@ -189,6 +189,15 @@ public class ShowcaseStage : MonoBehaviour
             var cam = MakeCamera(rig, "Kamera", new Vector3(0f, 1.05f, -3.5f), new Vector3(0f, 0.78f, 0f), 31f,
                                  KisUI.A(KisUI.Snow, 0f));
             cam.targetTexture = rt;
+            // Kendi ışığı: sahne gece olsa da kartopu lobide aydınlık görünsün
+            var key = new GameObject("PortreIsigi").AddComponent<Light>();
+            key.transform.SetParent(rig, false);
+            key.transform.localPosition = new Vector3(-1.2f, 2.2f, -2.2f);
+            key.type = LightType.Point;
+            key.range = 7f;
+            key.intensity = 5f;
+            key.color = new Color(1f, 0.97f, 0.92f);
+            key.shadows = LightShadows.None;
             cam.farClipPlane = 12f;
             portraitCams[s] = cam;
         }
@@ -371,7 +380,7 @@ public class ShowcaseStage : MonoBehaviour
         vis.transform.localPosition = Vector3.zero;
         vis.transform.localRotation = Quaternion.Euler(Random.Range(0f, 360f), Random.Range(0f, 360f), 0f);
         vis.transform.localScale = Vector3.one;
-        Color tint = Color.Lerp(Color.white, KisUI.PlayerColor(slot), 0.25f);
+        Color tint = Color.white; // kartopları bembeyaz
         foreach (var r in vis.GetComponentsInChildren<Renderer>()) r.material.color = tint;
 
         var list = SnowballCosmetics.Catalog;

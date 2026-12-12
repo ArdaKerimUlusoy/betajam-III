@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-public enum ObstacleType { Tas, Kaya, Agac, Kutuk, KardanAdam, Cit, Kulube }
+public enum ObstacleType { Tas, Kaya, Agac, Kutuk, KardanAdam, Cit, Kulube, BuzDuvar }
 
 /// <summary>
 /// Engel (GDD): büyük top küçük engeli ezer, küçük top takılır.
@@ -71,6 +71,10 @@ public class Obstacle : MonoBehaviour
                 crushable = true; crushFrom = SnowballTier.Buyuk; crushSpeed = 14f; crushSpeedKeep = 0.7f;
                 shrink = 0f; speedKeep = 0.2f; slowDuration = 0.6f;
                 scorePoints = 50; debrisOnBreak = true; break;
+            case ObstacleType.BuzDuvar:
+                // Büyük/Dev top parçalayıp geçer (az yavaşlar); küçük top sekip durur → aradaki boşluklardan dolanmalı.
+                crushable = true; crushFrom = SnowballTier.Buyuk; crushSpeedKeep = 0.82f;
+                shrink = 0.03f; speedKeep = 0.2f; slowDuration = 0.5f; break;
         }
     }
 
@@ -107,6 +111,15 @@ public class Obstacle : MonoBehaviour
         ball.Shrink(shrink);
         ball.ApplySlow(speedKeep, slowDuration);
         SnowPuff.Spawn(ball.transform.position, ball.Radius * 1.6f);
+        if (type == ObstacleType.BuzDuvar)
+        {
+            // Küçük top buzdan geri seker
+            Vector3 away = ball.transform.position - transform.position;
+            away.y = 0f;
+            Vector3 n = Vector3.Project(away, transform.forward);
+            if (n.sqrMagnitude < 0.01f) n = -ball.Forward;
+            ball.Kick(n.normalized * 5f + Vector3.up * 1.5f);
+        }
     }
 
     public void Break()
@@ -121,6 +134,7 @@ public class Obstacle : MonoBehaviour
         if (IsBroken == broken) return;
         IsBroken = broken;
         if (broken && debrisOnBreak) SpawnDebris();
+        if (broken && type == ObstacleType.BuzDuvar) { IceShatter(); return; }
         foreach (var c in GetComponentsInChildren<Collider>(true)) c.enabled = !broken;
         foreach (var r in GetComponentsInChildren<Renderer>(true)) r.enabled = !broken;
         if (broken)
@@ -131,6 +145,41 @@ public class Obstacle : MonoBehaviour
             SoundBank.Play(SoundBank.Sfx.Break, p, type == ObstacleType.Kulube ? 1f : 0.7f,
                            type == ObstacleType.Kulube ? 0.7f : 1.1f);
         }
+    }
+
+    static Material iceShardMat;
+
+    /// <summary>Buz duvarı tuzla buz: parlayan buz parçaları + çınlama. (Çarpışma/görüntü zaten kapatıldı.)</summary>
+    void IceShatter()
+    {
+        Bounds b = new Bounds(transform.position, Vector3.one);
+        bool first = true;
+        foreach (var r in GetComponentsInChildren<Renderer>(true))
+        {
+            if (first) { b = r.bounds; first = false; } else b.Encapsulate(r.bounds);
+            if (!iceShardMat && r.sharedMaterial) iceShardMat = r.sharedMaterial;
+        }
+        Vector3 c = b.center;
+        int n = Mathf.Clamp(Mathf.RoundToInt(b.size.x * b.size.z + b.size.x * b.size.y), 12, 30);
+        for (int i = 0; i < n; i++)
+        {
+            var piece = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            piece.name = "BuzParcasi";
+            Destroy(piece.GetComponent<Collider>());
+            piece.transform.position = new Vector3(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y), Random.Range(b.min.z, b.max.z));
+            piece.transform.rotation = Random.rotation;
+            piece.transform.localScale = new Vector3(Random.Range(0.25f, 0.7f), Random.Range(0.2f, 0.9f), Random.Range(0.12f, 0.35f));
+            if (iceShardMat) piece.GetComponent<Renderer>().sharedMaterial = iceShardMat;
+            piece.AddComponent<IceShard>().Launch((piece.transform.position - c + Vector3.up * 0.8f + Random.insideUnitSphere * 0.6f).normalized * Random.Range(5f, 12f));
+        }
+        Color ice = new Color(0.75f, 0.92f, 1f);
+        SnowFX.Burst(c, Mathf.Max(1.5f, b.extents.y), 45, ice);
+        SnowPuff.Spawn(c, 2.5f, ice);
+        SoundBank.Play(SoundBank.Sfx.Break, c, 1f, 1.45f);
+        SoundBank.Play(SoundBank.Sfx.BeepHigh, c, 0.35f, 1.6f);
+        PhoneHaptics.Near(c, b.extents.magnitude + 3f, PhoneHaptics.Smash);
+        var cam = SnowballCamera.Main;
+        if (cam && cam.target && (cam.target.transform.position - c).sqrMagnitude < 64f) { cam.AddShake(0.5f); cam.FovKick(5f); }
     }
 
     /// <summary>Her görsel parçayı fizikli bir enkaza çevir (sadece görüntü; toplara çarpmaz).</summary>
@@ -166,5 +215,32 @@ public class Obstacle : MonoBehaviour
             if (o.sync != null && o.sync.IsSpawned) o.sync.ServerSetBroken(false);
             else o.SetBrokenLocal(false);
         }
+    }
+}
+
+/// <summary>Uçan buz parçası: yerçekimiyle düşer, döner, küçülerek kaybolur (fizik motoru kullanmaz).</summary>
+public class IceShard : MonoBehaviour
+{
+    Vector3 vel, spin, baseScale;
+    float age;
+    const float Life = 1.6f;
+
+    public void Launch(Vector3 velocity)
+    {
+        vel = velocity;
+        spin = Random.insideUnitSphere * 720f;
+        baseScale = transform.localScale;
+    }
+
+    void Update()
+    {
+        float dt = Time.deltaTime;
+        age += dt;
+        vel += Vector3.down * 22f * dt;
+        transform.position += vel * dt;
+        transform.Rotate(spin * dt, Space.World);
+        float k = Mathf.Clamp01((Life - age) / 0.5f);
+        transform.localScale = baseScale * k;
+        if (age >= Life) Destroy(gameObject);
     }
 }

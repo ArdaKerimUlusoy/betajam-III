@@ -31,6 +31,15 @@ public class VillageField : MonoBehaviour
     public float erodePerMass = 0.012f;
     [Tooltip("Yıkılan her yapının topu yavaşlatması (kütle / boyut² ile çarpılır). Küçük tutulur ki top erimeden durmasın.")]
     public float slowPerMass = 0.018f;
+    [Tooltip("Art arda yıkımlar bu süre içinde gelirse kombo sürer (sn).")]
+    public float comboWindow = 1.0f;
+    [Tooltip("Kombonun her adımı puanı bu kadar artırır (x3'e kadar).")]
+    public float comboStep = 0.1f;
+    [Tooltip("Kardan adamlar top bu kadar yaklaşınca kaçmaya başlar (m, top yarıçapına eklenir).")]
+    public float fleeRadius = 10f;
+    public float fleeSpeed = 3.6f;
+    [Tooltip("Kardan adam en fazla bu kadar uzaklaşabilir (m).")]
+    public float fleeMax = 4.5f;
     [Tooltip("Bu kadar saniye savrulup kaybolur.")]
     public float flyLife = 1.8f;
 
@@ -49,9 +58,27 @@ public class VillageField : MonoBehaviour
     void OnEnable() => Instance = this;
     void OnDisable() { if (Instance == this) Instance = null; }
 
+    /// <summary>Bir yapı yıkıldı (her makinede): top, yer, kazanılan puan (kombo dahil), kombo sayısı.</summary>
+    public static event Action<SnowballController, Vector3, int, int> Smashed;
+
+    class Combo { public int count; public float last; }
+    readonly Dictionary<SnowballController, Combo> combos = new Dictionary<SnowballController, Combo>();
+    Vector3[] homePos;
+    bool[] isSnowman;
+    readonly List<int> snowmen = new List<int>();
+
+    /// <summary>Bu topun şu anki kombosu (süresi geçtiyse 0).</summary>
+    public int ComboOf(SnowballController ball)
+    {
+        Combo c;
+        return combos.TryGetValue(ball, out c) && Time.time - c.last <= comboWindow ? c.count : 0;
+    }
+
     void Awake()
     {
         int n = items.Length;
+        homePos = new Vector3[n];
+        isSnowman = new bool[n];
         broken = new bool[n];
         basePos = new Vector3[n]; baseScale = new Vector3[n]; flyVel = new Vector3[n]; spin = new Vector3[n];
         baseRot = new Quaternion[n]; flyAge = new float[n];
@@ -60,7 +87,8 @@ public class VillageField : MonoBehaviour
         {
             var t = items[i].t;
             if (!t) { broken[i] = true; continue; }
-            basePos[i] = t.position; baseRot[i] = t.rotation; baseScale[i] = t.localScale;
+            basePos[i] = homePos[i] = t.position; baseRot[i] = t.rotation; baseScale[i] = t.localScale;
+            if (t.name.Contains("KardanAdam")) { isSnowman[i] = true; snowmen.Add(i); }
             maxItemRadius = Mathf.Max(maxItemRadius, items[i].radius);
             long key = Key(basePos[i]);
             if (!grid.TryGetValue(key, out var list)) grid[key] = list = new List<int>();
@@ -83,12 +111,65 @@ public class VillageField : MonoBehaviour
             var t = items[i].t;
             if (!t) continue;
             broken[i] = false;
+            if (basePos[i] != homePos[i]) MoveItem(i, homePos[i]);
             t.SetPositionAndRotation(basePos[i], baseRot[i]);
             t.localScale = baseScale[i];
             t.gameObject.SetActive(true);
         }
         flying.Clear();
         lastPos.Clear();
+        combos.Clear();
+    }
+
+    /// <summary>Yapının konumunu değiştir (ızgara hücresini de güncelle).</summary>
+    void MoveItem(int i, Vector3 to)
+    {
+        long oldKey = Key(basePos[i]), newKey = Key(to);
+        basePos[i] = to;
+        if (oldKey == newKey) return;
+        List<int> list;
+        if (grid.TryGetValue(oldKey, out list)) list.Remove(i);
+        if (!grid.TryGetValue(newKey, out list)) grid[newKey] = list = new List<int>();
+        list.Add(i);
+    }
+
+    /// <summary>Kardan adamlar yaklaşan toptan zıplaya zıplaya kaçar (yerel görüntü; yıkım puanı yine sunucuda).</summary>
+    void UpdateSnowmen(float dt)
+    {
+        float now = Time.time;
+        foreach (int i in snowmen)
+        {
+            if (broken[i]) continue;
+            var t = items[i].t;
+            if (!t) continue;
+            Vector3 flee = Vector3.zero;
+            float danger = 0f;
+            foreach (var ball in SnowballController.All)
+            {
+                if (!ball || ball.Consumed) continue;
+                Vector3 d = basePos[i] - ball.transform.position; d.y = 0f;
+                float range = fleeRadius + ball.Radius;
+                float dist = d.magnitude;
+                if (dist > range || dist < 0.01f) continue;
+                float w = 1f - dist / range;
+                flee += d / dist * w;
+                danger = Mathf.Max(danger, w);
+            }
+            Vector3 home = homePos[i];
+            if (danger > 0f && flee.sqrMagnitude > 0.0001f)
+            {
+                Vector3 step = flee.normalized * fleeSpeed * (0.6f + danger) * dt;
+                Vector3 next = basePos[i] + step;
+                Vector3 off = next - home; off.y = 0f;
+                if (off.magnitude > fleeMax) next = home + off.normalized * fleeMax;
+                next.y = home.y;
+                MoveItem(i, next);
+                // zıplayarak, kaçtığı yöne dönük
+                float hop = Mathf.Abs(Mathf.Sin(now * 14f + i)) * 0.35f * danger;
+                t.position = basePos[i] + Vector3.up * hop;
+                t.rotation = Quaternion.LookRotation(-flee.normalized) * Quaternion.Euler(Mathf.Sin(now * 20f + i) * 8f, 0f, 0f);
+            }
+        }
     }
 
     void Update()
@@ -107,6 +188,7 @@ public class VillageField : MonoBehaviour
             if (!area.Contains(p)) continue;
             CheckBall(ball, p, vel);
         }
+        UpdateSnowmen(dt);
         AnimateFlying(dt);
     }
 
@@ -155,12 +237,22 @@ public class VillageField : MonoBehaviour
             SoundBank.Play(SoundBank.Sfx.Break, basePos[i], 0.45f, UnityEngine.Random.Range(0.9f, 1.4f) / Mathf.Max(0.6f, items[i].radius));
         if (SnowballCamera.Main && SnowballCamera.Main.target == ball) SnowballCamera.Main.AddShake(0.04f + items[i].mass * 0.02f);
 
+        // Kombo: art arda yıkımlar puanı katlar (x3'e kadar). Her makine kendi sayar; puanı sunucu yazar.
+        Combo combo;
+        if (!combos.TryGetValue(ball, out combo)) combos[ball] = combo = new Combo();
+        float now = Time.time;
+        combo.count = now - combo.last <= comboWindow ? combo.count + 1 : 1;
+        combo.last = now;
+        float mult = 1f + Mathf.Min(combo.count - 1, 20) * comboStep;
+        int award = Mathf.Max(1, Mathf.RoundToInt(items[i].points * mult));
+        Smashed?.Invoke(ball, basePos[i] + Vector3.up * items[i].height, award, combo.count);
+
         // Yetkili taraf: puan + yavaşlama
         if (!ball.IsRemote)
         {
             var net = ball.GetComponent<SnowballNetwork>();
-            if (net) net.ServerAddVillagePoints(items[i].points);
-            else OfflinePoints += items[i].points;
+            if (net) net.ServerAddVillagePoints(award);
+            else OfflinePoints += award;
             float size = Mathf.Max(0.4f, ball.CurrentSize);
             ball.Nudge(Mathf.Clamp01(1f - slowPerMass * items[i].mass / (size * size)));
             // Yıktıkça erir (büyük yapı daha çok); tamamen erirse top yok olur ve köy koşusu biter.

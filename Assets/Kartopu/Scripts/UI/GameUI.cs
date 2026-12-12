@@ -52,6 +52,7 @@ public partial class GameUI : MonoBehaviour
 
     void OnDestroy()
     {
+        OnDisableFeedback();
         if (Instance == this) Instance = null;
     }
 
@@ -88,6 +89,7 @@ public partial class GameUI : MonoBehaviour
         BuildLobby();
         BuildCompact();
         BuildHud();
+        BuildFeedback();
         BuildResults();
         BuildModals();
         BuildToasts();
@@ -238,10 +240,15 @@ public partial class GameUI : MonoBehaviour
     {
         if (to == RaceState.GeriSayim)
         {
+            // Yarış başı kamera turu
+            var race = RaceManager.Instance;
+            if (SnowballCamera.Main && race) SnowballCamera.Main.PlayIntro(race.introSeconds + 0.6f);
+            Banner("KARTOPU YARIŞI", "Uludağ Zirve · hazır ol!", KisUI.Gold, Mathf.Max(1.5f, race ? race.introSeconds : 2f));
             lobbyCollapsed = false;
             var me = LocalNet();
             if (me) me.SetReady(false);
         }
+        if (to == RaceState.Yaris && PhoneLink.Instance) PhoneLink.Instance.Buzz(PhoneHaptics.Go); // "BAŞLA!" telefonda hissedilsin
     }
 
     // ---------------- Ortak yardımcılar ----------------

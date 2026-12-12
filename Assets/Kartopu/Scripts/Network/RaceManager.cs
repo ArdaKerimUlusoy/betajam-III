@@ -50,6 +50,8 @@ public class RaceManager : NetworkBehaviour
     public static RaceManager Instance { get; private set; }
 
     public int countdownSeconds = 3;
+    [Tooltip("Geri sayımdan önce kameranın pist üstünden süzüldüğü tanıtım süresi (sn).")]
+    public float introSeconds = 4f;
     [Tooltip("İlk oyuncu bitirdikten sonra diğerlerine kalan süre (GDD: 30 sn).")]
     public float finishWindowSeconds = 30f;
     [Tooltip("Bitişten sonra köyde yuvarlanmak için en fazla süre (sn). Top durunca daha erken biter.")]
@@ -226,6 +228,8 @@ public class RaceManager : NetworkBehaviour
         foreach (var p in SnowballNetwork.All) p.ServerReset();
         Obstacle.ResetAll(); // kırılan engeller geri gelsin
         state.Value = RaceState.GeriSayim;
+        countdown.Value = 0;
+        if (introSeconds > 0f) yield return new WaitForSeconds(introSeconds); // kamera turu
         for (int i = countdownSeconds; i > 0; i--)
         {
             countdown.Value = i;

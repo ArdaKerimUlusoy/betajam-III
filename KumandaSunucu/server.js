@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT) || 8080;
 const USE_TUNNEL = !process.argv.includes("--no-tunnel") && !process.env.PORT;
 
 let publicUrl = process.env.PUBLIC_URL || ""; // tünel açılınca dolar
-const VERSION = 3; // 3: host diğer oyuncuların telefonlarını doğrudan izleyebilir (düşük gecikme)
+const VERSION = 7; // 7: oyun kendi telefonuna titreşim/ipucu yollar · 3: host diğer telefonları doğrudan izler · 4: QR ancak tünel bağlanınca verilir
 const IDLE_EXIT_MIN = 20; // hiç oyun bağlı değilse bu kadar dakika sonra kapan (oyun gerekince yine açar)
 
 // ---------------- HTTP: telefon sayfası ----------------
@@ -107,6 +107,21 @@ wss.on("connection", (ws, req) => {
         const target = rooms.get(m.code);
         if (target) target.watchers.delete(ws);
         ws.watching.delete(m.code);
+      } else if (m.type === "buzz" || m.type === "hint") {
+        // Oyun → kendi telefonu: titreşim deseni ya da kısa yazı (yutulunca "SALLA!" gibi)
+        const room = rooms.get(code);
+        if (!room || !room.phone) return;
+        if (m.type === "buzz") {
+          const p = Array.isArray(m.p) ? m.p.slice(0, 12).map((n) => Math.max(0, Math.min(1000, +n || 0))) : [60];
+          send(room.phone, { type: "buzz", p });
+        } else {
+          send(room.phone, {
+            type: "hint",
+            text: typeof m.text === "string" ? m.text.slice(0, 40) : "",
+            ms: Math.max(0, Math.min(10000, +m.ms || 0)),
+            color: typeof m.color === "string" && /^#[0-9a-fA-F]{6}$/.test(m.color) ? m.color : "#ffffff",
+          });
+        }
       }
     });
 
@@ -257,10 +272,35 @@ async function startTunnel() {
     const exe = findSystemCloudflared() || (await ensureLocalCloudflared());
     cf.use(exe);
     log("cloudflared: " + exe);
-    const tunnel = Tunnel.quick(`http://localhost:${PORT}`);
+    // http2 (TCP 443): QUIC/UDP bazı ağlarda ve antivirüslerde engelleniyor; o zaman tünel geç ya da hiç bağlanmıyor
+    // ve telefonda "Error 1033" çıkıyor. http2 her yerde çalışır.
+    const tunnel = Tunnel.quick(`http://localhost:${PORT}`, { "--protocol": "http2", "--no-autoupdate": true });
+    // Teşhis için cloudflared'ın önemli satırlarını günlüğe yaz.
+    const cfLog = (text) => {
+      for (const line of text.split(/\r?\n/))
+        if (/ERR|WRN|Registered tunnel connection|protocol/i.test(line)) log("[cloudflared] " + line.replace(/^\S+\s+/, "").slice(0, 160));
+    };
+    tunnel.on("stderr", cfLog);
+    tunnel.on("stdout", cfLog);
     tunnel.on("error", (e) => log("Tünel hatası: " + e.message));
     tunnel.on("exit", (code) => log("Tünel kapandı (" + code + ")"));
-    publicUrl = await new Promise((resolve) => tunnel.once("url", resolve));
+    // Adres hemen gelir ama Cloudflare tüneli birkaç saniye sonra kaydeder. Bu arada QR okutulursa
+    // telefonda "Error 1033" çıkar. Bu yüzden adresi ancak tünel gerçekten bağlanınca duyuruyoruz.
+    // "Registered tunnel connection" satırını kendimiz yakalıyoruz (kütüphanenin kalıbı bazı cloudflared
+    // sürümlerinde tutmuyor, o zaman boşuna 30 sn beklenir).
+    const connected = new Promise((resolve) => {
+      tunnel.once("connected", resolve);
+      const watch = (text) => { if (/Registered tunnel connection/i.test(text)) resolve(); };
+      tunnel.on("stderr", watch);
+      tunnel.on("stdout", watch);
+    });
+    const url = await new Promise((resolve) => tunnel.once("url", resolve));
+    log("Tünel adresi alındı, Cloudflare'e bağlanması bekleniyor...");
+    const ok = await Promise.race([connected.then(() => true), new Promise((r) => setTimeout(() => r(false), 20000))]);
+    if (!ok) log("Tünel 20 sn içinde bağlantı bildirmedi; yine de deneniyor.");
+    await new Promise((r) => setTimeout(r, 1500)); // adresin Cloudflare'de yayılması için kısa pay
+    publicUrl = url;
+    log("Tünel hazır: " + publicUrl);
 
     console.log("\n==============================================================");
     console.log(" Oyun ekranında QR kod çıkacak; telefonla onu okutun.");

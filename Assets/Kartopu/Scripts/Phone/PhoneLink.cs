@@ -48,6 +48,34 @@ public class PhoneLink : MonoBehaviour
     public bool FirePressed { get; private set; }
     /// <summary>Bu karede "Buff" butonuna basıldı mı?</summary>
     public bool BuffPressed { get; private set; }
+    /// <summary>Bu karede telefon kaç kez sallandı (yutulunca kurtulmak için).</summary>
+    public int Shakes { get; private set; }
+
+    // ---------------- Oyun → telefon ----------------
+
+    float lastBuzz = -10f;
+
+    /// <summary>Telefonu titret (ms: titreşim, bekleme, titreşim...). iPhone titreşmez, ekran parlar.</summary>
+    public void Buzz(params int[] pattern)
+    {
+        if (!PhoneConnected || ServerVersion < 7 || pattern == null || pattern.Length == 0) return;
+        if (Time.realtimeSinceStartup - lastBuzz < 0.07f) return;
+        lastBuzz = Time.realtimeSinceStartup;
+        Send("{\"type\":\"buzz\",\"p\":[" + string.Join(",", pattern) + "]}");
+    }
+
+    string lastHint = "";
+
+    /// <summary>Telefon ekranında büyük yazı (boş yazı = kaldır).</summary>
+    public void Hint(string text, Color color, int ms = 0)
+    {
+        if (!PhoneConnected || ServerVersion < 7) return;
+        text = text ?? "";
+        if (text == lastHint && ms == 0) return;
+        lastHint = text;
+        Send("{\"type\":\"hint\",\"text\":\"" + text.Replace("\\", "").Replace("\"", "") + "\",\"ms\":" + ms +
+             ",\"color\":\"#" + ColorUtility.ToHtmlStringRGB(color) + "\"}");
+    }
 
     /// <summary>Bağlı relay sunucusunun sürümü (3+: diğer oyuncuların telefonlarını izleyebilir).</summary>
     public int ServerVersion { get; private set; }
@@ -58,7 +86,7 @@ public class PhoneLink : MonoBehaviour
     {
         public float steer, throttle, lastTime = -100f;
         public bool connected;
-        public int fireCount, buffCount, pendingFire, pendingBuff;
+        public int fireCount, buffCount, pendingFire, pendingBuff, shakeCount, pendingShake;
         public bool haveCounts;
         public bool IsActive(float timeout) => connected && Time.realtimeSinceStartup - lastTime < timeout;
     }
@@ -122,7 +150,7 @@ public class PhoneLink : MonoBehaviour
     ClientWebSocket socket;
     CancellationTokenSource cts;
     float lastInputTime = -100f;
-    int fireCount, buffCount, pendingFire, pendingBuff;
+    int fireCount, buffCount, pendingFire, pendingBuff, shakeCount, pendingShake;
     bool haveCounts;
     string status = "";
     string editUrl;
@@ -139,7 +167,7 @@ public class PhoneLink : MonoBehaviour
         public bool connected;
         public int version;
         public float s, t;
-        public int f, b;
+        public int f, b, k;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -175,7 +203,8 @@ public class PhoneLink : MonoBehaviour
 
         FirePressed = pendingFire > 0;
         BuffPressed = pendingBuff > 0;
-        pendingFire = pendingBuff = 0;
+        Shakes = pendingShake;
+        pendingFire = pendingBuff = pendingShake = 0;
     }
 
     // ---------------- Bağlantı ----------------
@@ -281,7 +310,7 @@ public class PhoneLink : MonoBehaviour
                 oldServer = m.version < 2;
                 ServerVersion = m.version;
                 remotes.Clear();
-                if (ServerVersion < 3 && IsLocalServer) RestartOldLocalServer();
+                if (ServerVersion < RequiredServerVersion && IsLocalServer) RestartOldLocalServer();
                 if (ServerVersion >= 3)
                     foreach (var w in watching) Send("{\"type\":\"watch\",\"code\":\"" + w + "\"}");
                 Code = m.code;
@@ -302,9 +331,11 @@ public class PhoneLink : MonoBehaviour
                 {
                     if (m.f != fireCount) pendingFire++;
                     if (m.b != buffCount) pendingBuff++;
+                    pendingShake += Mathf.Clamp(m.k - shakeCount, 0, 3);
                 }
                 fireCount = m.f;
                 buffCount = m.b;
+                shakeCount = m.k;
                 haveCounts = true;
                 break;
         }
@@ -330,14 +361,18 @@ public class PhoneLink : MonoBehaviour
             {
                 if (m.f != r.fireCount) r.pendingFire++;
                 if (m.b != r.buffCount) r.pendingBuff++;
+                r.pendingShake += Mathf.Clamp(m.k - r.shakeCount, 0, 3);
             }
             r.fireCount = m.f;
             r.buffCount = m.b;
+            r.shakeCount = m.k;
             r.haveCounts = true;
         }
     }
 
     static bool restartedOld;
+    /// <summary>Bu kodun beklediği en düşük sunucu sürümü (KumandaSunucu/server.js VERSION).</summary>
+    const int RequiredServerVersion = 7;
 
     /// <summary>
     /// Bu bilgisayarda eski sürüm kumanda sunucusu açık kalmış: kapatıp yenisini başlat
