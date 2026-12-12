@@ -30,6 +30,7 @@ public class SnowballFX : MonoBehaviour
     ParticleSystem sprayPS;
     ParticleSystem.EmissionModule sprayEmission;
     AudioSource rollSource;
+    float rollLevel;
     Transform aura;
     Material auraMat;
 
@@ -248,8 +249,10 @@ public class SnowballFX : MonoBehaviour
     void UpdateRollSound(float radius)
     {
         if (!rollSource) return;
-        float target = grounded ? Mathf.Clamp01(speed / 20f) * rollVolume * SoundBank.MasterVolume : 0f;
-        rollSource.volume = Mathf.MoveTowards(rollSource.volume, target, Time.deltaTime * 2f);
+        // Yuvarlanma sesi yumuşak açılıp kapanır; ses ayarı ise anında uygulanır.
+        float target = grounded ? Mathf.Clamp01(speed / 20f) * rollVolume : 0f;
+        rollLevel = Mathf.MoveTowards(rollLevel, target, Time.deltaTime * 2f);
+        rollSource.volume = rollLevel * SoundBank.MasterVolume;
         // GDD: boyuta göre kalınlaşır
         rollSource.pitch = Mathf.Lerp(1.35f, 0.55f, Mathf.InverseLerp(0.4f, 3f, radius * 2f)) * Mathf.Lerp(0.85f, 1.15f, Mathf.Clamp01(speed / 25f));
         rollSource.spatialBlend = IsCameraTarget ? 0f : 1f;

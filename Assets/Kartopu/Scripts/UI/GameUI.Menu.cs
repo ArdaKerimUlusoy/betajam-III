@@ -4,7 +4,7 @@ using UnityEngine.UI;
 /// <summary>Ana menü + "Nasıl Oynanır" ve "Ayarlar" pencereleri.</summary>
 public partial class GameUI
 {
-    InputField codeField, ipField;
+    InputField codeField, ipField, nickField;
     Text menuStatus, ipInfo, fullscreenText;
     Button hostButton, joinButton;
     RectTransform howToPanel, settingsPanel;
@@ -47,33 +47,55 @@ public partial class GameUI
         var tag = KisUI.Label(menuRoot, "Slogan", "Yuvarlan, büyü, kar at — sonunda köyü yık!", 32, KisUI.Hex("3F5582"), TextAnchor.UpperLeft, false);
         KisUI.Place(tag.rectTransform, KisUI.TopLeft, 156f, 345f, 760f, 44f);
 
+        // Takma ad (kaydedilir; lobide, yarışta ve sonuçlarda "P1" yerine görünür)
+        var nickTitle = KisUI.Label(menuRoot, "AdBaslik", "TAKMA ADIN", 20, KisUI.Hex("3F5582"), TextAnchor.MiddleLeft);
+        KisUI.Place(nickTitle.rectTransform, KisUI.TopLeft, 160f, 405f, 300f, 26f);
+        nickField = KisUI.Input(menuRoot, "TakmaAd", "Adını yaz", 32, SnowballNetwork.NickMax);
+        KisUI.Place((RectTransform)nickField.transform, KisUI.TopLeft, 150f, 433f, 560f, 76f);
+        nickField.text = SnowballNetwork.SavedNick;
+        nickField.onValidateInput += (text, index, ch) => ch == '<' || ch == '>' || ch == '\n' ? '\0' : ch;
+        nickField.onEndEdit.AddListener(SaveNick);
+        var nickOutline = nickField.gameObject.AddComponent<Outline>();
+        nickOutline.effectColor = KisUI.IceShadow;
+        nickOutline.effectDistance = new Vector2(3f, -3f);
+        const float shift = 108f; // aşağıdaki her şey takma ad kutusu kadar aşağı kaydı
+
         hostButton = KisUI.Button(menuRoot, "OdaKur", "+  Oda Kur", 36, KisUI.Berry, KisUI.BerryDark, Color.white, OnHostClicked);
-        KisUI.Place((RectTransform)hostButton.transform, KisUI.TopLeft, 150f, 425f, 560f, 88f);
+        KisUI.Place((RectTransform)hostButton.transform, KisUI.TopLeft, 150f, 425f + shift, 560f, 88f);
         KisUI.SnowCap(hostButton, 58f);
 
         codeField = KisUI.Input(menuRoot, "OdaKodu", "ODA KODU", 34, 10);
-        KisUI.Place((RectTransform)codeField.transform, KisUI.TopLeft, 150f, 533f, 316f, 88f);
+        KisUI.Place((RectTransform)codeField.transform, KisUI.TopLeft, 150f, 533f + shift, 316f, 88f);
         codeField.onValidateInput += (text, index, ch) => char.IsLetterOrDigit(ch) ? char.ToUpperInvariant(ch) : '\0';
         var outline = codeField.gameObject.AddComponent<Outline>();
         outline.effectColor = KisUI.IceShadow;
         outline.effectDistance = new Vector2(3f, -3f);
 
         joinButton = KisUI.Button(menuRoot, "Katil", "Katıl", 36, KisUI.Navy, KisUI.Hex("121C35"), Color.white, OnJoinClicked);
-        KisUI.Place((RectTransform)joinButton.transform, KisUI.TopLeft, 480f, 533f, 230f, 88f);
+        KisUI.Place((RectTransform)joinButton.transform, KisUI.TopLeft, 480f, 533f + shift, 230f, 88f);
 
         var how = KisUI.Button(menuRoot, "NasilOynanir", "Nasıl Oynanır", 28, KisUI.Snow, KisUI.IceShadow, KisUI.Navy,
                                () => OpenModal(howToPanel), 36f);
-        KisUI.Place((RectTransform)how.transform, KisUI.TopLeft, 150f, 643f, 273f, 72f);
+        KisUI.Place((RectTransform)how.transform, KisUI.TopLeft, 150f, 643f + shift, 273f, 72f);
         var set = KisUI.Button(menuRoot, "Ayarlar", "Ayarlar", 28, KisUI.Snow, KisUI.IceShadow, KisUI.Navy,
                                () => OpenModal(settingsPanel), 36f);
-        KisUI.Place((RectTransform)set.transform, KisUI.TopLeft, 437f, 643f, 273f, 72f);
+        KisUI.Place((RectTransform)set.transform, KisUI.TopLeft, 437f, 643f + shift, 273f, 72f);
 
         menuStatus = KisUI.Paragraph(menuRoot, "Durum", "", 24, KisUI.BerryDark);
-        KisUI.Place(menuStatus.rectTransform, KisUI.TopLeft, 156f, 740f, 640f, 90f);
+        KisUI.Place(menuStatus.rectTransform, KisUI.TopLeft, 156f, 740f + shift, 640f, 90f);
 
         var studio = KisUI.Label(menuRoot, "Studyo", "ZIRVE GAMES", 30, KisUI.Navy, TextAnchor.LowerRight);
         KisUI.Place(studio.rectTransform, KisUI.BottomRight, 40f, 26f, 400f, 40f);
         KisUI.Drop(studio, KisUI.A(Color.white, 0.7f), 0f, -3f);
+    }
+
+    void SaveNick(string value)
+    {
+        string n = SnowballNetwork.CleanNick(value);
+        PlayerPrefs.SetString(SnowballNetwork.NickKey, n);
+        PlayerPrefs.Save();
+        var me = LocalNet();
+        if (me) me.SetNick(n);
     }
 
     void UpdateMenu()
@@ -177,6 +199,9 @@ public partial class GameUI
 
         // Ayarlar
         settingsPanel = ModalPanel("Ayarlar", "Ayarlar", 980f, 760f);
+        // Kayıtlı efekt sesini kaydırıcıyı kurmadan ÖNCE yükle (yoksa kaydırıcı yanlış değerde başlıyordu)
+        float savedSfx = PlayerPrefs.GetFloat("kartopu_ses", -1f);
+        if (savedSfx >= 0f) SoundBank.MasterVolume = savedSfx;
         float y = 140f;
         SettingRow(settingsPanel, "Ses efektleri", y, SoundBank.MasterVolume, v =>
         {
@@ -231,8 +256,54 @@ public partial class GameUI
 
         float saved = PlayerPrefs.GetFloat("kartopu_ses", -1f);
         if (saved >= 0f) SoundBank.MasterVolume = saved;
+        BuildPause();
         howToPanel.gameObject.SetActive(false);
         settingsPanel.gameObject.SetActive(false);
+    }
+
+    // ---------------- Oyun içi ESC menüsü ----------------
+    RectTransform pausePanel;
+    Button pauseLobbyButton;
+    Text pauseNote;
+
+    void BuildPause()
+    {
+        pausePanel = ModalPanel("Duraklat", "Menü", 640f, 640f);
+        float y = 140f;
+        var resume = KisUI.Button(pausePanel, "Devam", "Devam et", 32, KisUI.Berry, KisUI.BerryDark, Color.white, CloseModals, 40f);
+        KisUI.Place((RectTransform)resume.transform, KisUI.TopCenter, 0f, y, 480f, 80f);
+        y += 100f;
+        var set = KisUI.Button(pausePanel, "PAyarlar", "Ayarlar", 30, KisUI.Snow, KisUI.IceShadow, KisUI.Navy,
+                               () => OpenModal(settingsPanel), 40f);
+        KisUI.Place((RectTransform)set.transform, KisUI.TopCenter, 0f, y, 480f, 76f);
+        y += 96f;
+        pauseLobbyButton = KisUI.Button(pausePanel, "PLobi", "Herkesi lobiye döndür", 28, KisUI.Snow, KisUI.IceShadow, KisUI.Navy, () =>
+        {
+            var race = RaceManager.Instance;
+            if (race && IsHost) race.ServerBackToLobby();
+            CloseModals();
+        }, 40f);
+        KisUI.Place((RectTransform)pauseLobbyButton.transform, KisUI.TopCenter, 0f, y, 480f, 76f);
+        y += 96f;
+        var leave = KisUI.Button(pausePanel, "PCik", "Odadan çık (ana menü)", 28, KisUI.Navy, KisUI.Hex("121C35"), Color.white, () =>
+        {
+            CloseModals();
+            OnLeaveClicked();
+        }, 40f);
+        KisUI.Place((RectTransform)leave.transform, KisUI.TopCenter, 0f, y, 480f, 76f);
+        y += 92f;
+        pauseNote = KisUI.Label(pausePanel, "Not", "", 22, KisUI.Muted, TextAnchor.MiddleCenter, false);
+        KisUI.Place(pauseNote.rectTransform, KisUI.TopCenter, 0f, y, 560f, 60f);
+        pausePanel.gameObject.SetActive(false);
+    }
+
+    void OpenPause()
+    {
+        bool host = IsHost && RaceManager.Instance && RaceManager.Instance.IsSpawned;
+        pauseLobbyButton.gameObject.SetActive(host);
+        pauseNote.text = host ? "Oyun arka planda devam ediyor."
+                              : "Herkesi lobiye sadece host döndürebilir.\nOyun arka planda devam ediyor.";
+        OpenModal(pausePanel);
     }
 
     RectTransform ModalPanel(string name, string title, float w, float h)
@@ -261,6 +332,15 @@ public partial class GameUI
         modalRoot.gameObject.SetActive(true);
         howToPanel.gameObject.SetActive(panel == howToPanel);
         settingsPanel.gameObject.SetActive(panel == settingsPanel);
+        if (pausePanel) pausePanel.gameObject.SetActive(panel == pausePanel);
+        // Oyundayken (ESC menüsünden) "IP ile katıl / Host ol" bölümünü gizle: oyun sırasında basılırsa bağlantı bozulur.
+        var nm = Unity.Netcode.NetworkManager.Singleton;
+        bool online = nm && (nm.IsClient || nm.IsServer);
+        foreach (var n in new[] { "IPBaslik", "IP", "IPKatil", "IPHost", "IPBilgi" })
+        {
+            var t = settingsPanel.Find(n);
+            if (t) t.gameObject.SetActive(!online);
+        }
     }
 
     void CloseModals()

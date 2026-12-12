@@ -13,7 +13,25 @@ public static class SoundBank
     static readonly Dictionary<Sfx, AudioClip> cache = new Dictionary<Sfx, AudioClip>();
     static System.Random rng = new System.Random(1234);
 
-    public static float MasterVolume = 0.8f;
+    static float masterVolume = 0.8f;
+    // Çalmakta olan sesler: ayar değişince sesleri de hemen güncellensin.
+    static readonly List<(AudioSource src, float baseVolume)> live = new List<(AudioSource, float)>();
+
+    /// <summary>0-1 efekt sesi. Değişince çalmakta olan sesler de ANINDA kısılır/açılır.</summary>
+    public static float MasterVolume
+    {
+        get => masterVolume;
+        set
+        {
+            masterVolume = Mathf.Clamp01(value);
+            for (int i = live.Count - 1; i >= 0; i--)
+            {
+                var e = live[i];
+                if (!e.src) { live.RemoveAt(i); continue; }
+                e.src.volume = e.baseVolume * masterVolume;
+            }
+        }
+    }
 
     /// <summary>Konumlu ses (3B). position == null ise 2B (kulakta).</summary>
     public static void Play(Sfx sfx, Vector3? position, float volume = 1f, float pitch = 1f)
@@ -36,6 +54,8 @@ public static class SoundBank
         else src.spatialBlend = 0f;
         src.Play();
         Object.Destroy(go, clip.length / Mathf.Max(0.1f, pitch) + 0.1f);
+        for (int i = live.Count - 1; i >= 0; i--) if (!live[i].src) live.RemoveAt(i);
+        live.Add((src, volume));
     }
 
     public static AudioClip Clip(Sfx sfx)

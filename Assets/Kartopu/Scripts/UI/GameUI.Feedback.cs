@@ -202,7 +202,7 @@ public partial class GameUI
             p.root.anchoredPosition = pos;
             float ang = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
             p.arrow.localRotation = Quaternion.Euler(0f, 0f, ang);
-            p.label.text = "P" + (other.Slot + 1) + "\n<size=15>" + Mathf.RoundToInt(dist) + "m</size>";
+            p.label.text = ShortName(other.DisplayName, 5) + "\n<size=15>" + Mathf.RoundToInt(dist) + "m</size>";
             p.label.lineSpacing = 0.75f;
             // Yaklaştıkça büyür ve atar
             float near = Mathf.InverseLerp(90f, 8f, dist);

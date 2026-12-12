@@ -155,7 +155,17 @@ public partial class GameUI : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.F1)) ShowDebug = !ShowDebug;
         bool esc = Input.GetKeyDown(KeyCode.Escape);
 #endif
-        if (esc && modalRoot.gameObject.activeSelf) CloseModals();
+        if (esc)
+        {
+            bool inGame = view == View.Hud || view == View.LobbyCompact || view == View.Results;
+            if (modalRoot.gameObject.activeSelf)
+            {
+                // Ayarlar ESC menüsünden açıldıysa ESC menüye geri döner
+                if (inGame && settingsPanel.gameObject.activeSelf) OpenPause();
+                else CloseModals();
+            }
+            else if (inGame) OpenPause();
+        }
 
         if (!launcher) launcher = FindFirstObjectByType<NetworkLauncher>();
         var nm = NetworkManager.Singleton;
@@ -278,6 +288,13 @@ public partial class GameUI : MonoBehaviour
     }
 
     static bool IsHost => NetworkManager.Singleton && NetworkManager.Singleton.IsServer;
+
+    /// <summary>Uzun takma adı kısalt ("Kartopuİmparatoru" → "Kartopuİm…").</summary>
+    static string ShortName(string name, int max)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length <= max) return name;
+        return name.Substring(0, Mathf.Max(1, max - 1)) + "…";
+    }
 
     static string AccessoryName(int slot)
     {

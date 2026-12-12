@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
@@ -78,6 +79,49 @@ public class SnowballNetwork : NetworkBehaviour
     string reportedPhoneCode;      // sahibinde: sunucuya en son bildirilen kod
 
     public bool Ready => ready.Value;
+
+    // ---------------- Takma ad ----------------
+    public const string NickKey = "kartopu_nick";
+    public const int NickMax = 14;
+    readonly NetworkVariable<FixedString64Bytes> nick = new NetworkVariable<FixedString64Bytes>(
+        default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+    /// <summary>Oyuncunun yazdığı takma ad; boşsa "P1" gibi yuva adı.</summary>
+    public string DisplayName
+    {
+        get
+        {
+            string n = nick.Value.ToString();
+            return string.IsNullOrWhiteSpace(n) ? "P" + (slot.Value + 1) : n;
+        }
+    }
+
+    /// <summary>Yuvadaki oyuncunun adı (oyuncu yoksa "P1").</summary>
+    public static string NameOf(int slotIndex)
+    {
+        foreach (var p in All)
+            if (p && p.Slot == slotIndex) return p.DisplayName;
+        return "P" + (slotIndex + 1);
+    }
+
+    /// <summary>Kaydedilmiş takma ad (ana menüde yazılır).</summary>
+    public static string SavedNick => CleanNick(PlayerPrefs.GetString(NickKey, ""));
+
+    public static string CleanNick(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        s = s.Replace("\n", " ").Replace("\r", " ").Replace("<", "").Replace(">", "").Trim();
+        if (s.Length > NickMax) s = s.Substring(0, NickMax);
+        return s;
+    }
+
+    /// <summary>Sahibi: takma adımı ayarla (herkes görür).</summary>
+    public void SetNick(string value)
+    {
+        if (!IsOwner || !IsSpawned) return;
+        var v = new FixedString64Bytes(CleanNick(value));
+        if (!nick.Value.Equals(v)) nick.Value = v;
+    }
     public bool PhoneOn => phoneOn.Value;
 
     /// <summary>Sahip tarafında: lobide hazır işareti.</summary>
@@ -187,6 +231,7 @@ public class SnowballNetwork : NetworkBehaviour
     public override void OnNetworkSpawn()
     {
         All.Add(this);
+        if (IsOwner) SetNick(SavedNick);
         ball.LogicAuthority = IsServer; // buff, yutma, puan kararları sunucuda
 
         if (IsServer)

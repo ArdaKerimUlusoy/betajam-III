@@ -194,7 +194,7 @@ public partial class GameUI
         {
             nameTags[i] = KisUI.Label(hudRoot, "Etiket" + i, "P" + (i + 1), 30, KisUI.PlayerColor(i), TextAnchor.MiddleCenter);
             nameTags[i].rectTransform.anchorMin = nameTags[i].rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            nameTags[i].rectTransform.sizeDelta = new Vector2(120f, 40f);
+            nameTags[i].rectTransform.sizeDelta = new Vector2(320f, 40f);
             var o = nameTags[i].gameObject.AddComponent<Outline>();
             o.effectColor = KisUI.Navy;
             o.effectDistance = new Vector2(2f, -2f);
@@ -404,6 +404,7 @@ public partial class GameUI
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(hudRoot, sp, null, out local)) continue;
             var tag = nameTags[p.Slot];
             tag.enabled = true;
+            tag.text = p.DisplayName;
             tag.rectTransform.anchoredPosition = local;
             float s = Mathf.Clamp(14f / Mathf.Max(1f, sp.z), 0.55f, 1.1f);
             tag.rectTransform.localScale = Vector3.one * s;

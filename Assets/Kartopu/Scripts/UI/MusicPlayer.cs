@@ -32,6 +32,9 @@ public class MusicPlayer : MonoBehaviour
 
     AudioSource a, b;
     AudioSource current;
+    // Geçiş (fade) oranı ayrı tutulur; ses ayarı bununla çarpılır. Böylece ayar değişince
+    // müzik ANINDA kısılır/açılır, sadece parça değişirken yumuşak geçiş olur.
+    float fadeA, fadeB;
     Track playing = Track.Yok;
 
     void Awake()
@@ -68,6 +71,7 @@ public class MusicPlayer : MonoBehaviour
         next.Stop();
         next.clip = clip;
         next.volume = 0f;
+        if (next == a) fadeA = 0f; else fadeB = 0f;
         if (clip) next.Play();
         current = next;
     }
@@ -75,12 +79,12 @@ public class MusicPlayer : MonoBehaviour
     void Update()
     {
         float step = Time.unscaledDeltaTime / Mathf.Max(0.05f, fadeSeconds);
-        float target = Volume * 0.6f;
-        foreach (var s in new[] { a, b })
-        {
-            float goal = s == current ? target : 0f;
-            s.volume = Mathf.MoveTowards(s.volume, goal, step * Mathf.Max(0.05f, target));
-            if (s != current && s.isPlaying && s.volume <= 0.001f) s.Stop();
-        }
+        float level = Volume * 0.6f;
+        fadeA = Mathf.MoveTowards(fadeA, current == a ? 1f : 0f, step);
+        fadeB = Mathf.MoveTowards(fadeB, current == b ? 1f : 0f, step);
+        a.volume = fadeA * level;
+        b.volume = fadeB * level;
+        if (a != current && a.isPlaying && fadeA <= 0.001f) a.Stop();
+        if (b != current && b.isPlaying && fadeB <= 0.001f) b.Stop();
     }
 }

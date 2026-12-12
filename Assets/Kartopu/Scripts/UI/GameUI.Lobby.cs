@@ -212,7 +212,8 @@ public partial class GameUI
 
             bool mine = p.IsOwner;
             bool host = p.OwnerClientId == NetworkManager.ServerClientId;
-            c.name.text = mine ? (host ? "Sen · Host" : "Sen") : (host ? "Host" : "Oyuncu " + (s + 1));
+            string pName = ShortName(p.DisplayName, 12);
+            c.name.text = mine ? pName + " (Sen)" : (host ? pName + " · Host" : pName);
             // rozet + ad ortalı satır
             float nameW = c.name.preferredWidth;
             float total = 70f + 12f + nameW;

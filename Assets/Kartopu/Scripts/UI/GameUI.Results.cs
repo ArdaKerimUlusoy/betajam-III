@@ -85,7 +85,10 @@ public partial class GameUI
             row.dot = KisUI.Disc(row.root, "Nokta", Color.white);
             KisUI.Place(row.dot.rectTransform, KisUI.TopLeft, 18f, 22f, 18f, 18f);
             row.player = KisUI.Label(row.root, "Oyuncu", "", 24, Color.white, TextAnchor.MiddleLeft);
-            KisUI.Place(row.player.rectTransform, KisUI.TopLeft, 44f, 0f, 80f, 62f);
+            KisUI.Place(row.player.rectTransform, KisUI.TopLeft, 44f, 0f, 88f, 62f);
+            row.player.resizeTextForBestFit = true;   // uzun takma adlar sütuna sığsın
+            row.player.resizeTextMinSize = 12;
+            row.player.resizeTextMaxSize = 24;
             row.arrival = KisUI.Label(row.root, "Varis", "", 22, Color.white, TextAnchor.MiddleLeft);
             KisUI.Place(row.arrival.rectTransform, KisUI.TopLeft, 134f, 0f, 120f, 62f);
             row.size = KisUI.Label(row.root, "Boyut", "", 22, Color.white, TextAnchor.MiddleLeft);
@@ -133,7 +136,7 @@ public partial class GameUI
         for (int i = 0; i < shownResults.Count; i++) { slots[i] = shownResults[i].slot; sizes[i] = shownResults[i].size; }
         var stage = ShowcaseStage.Ensure();
         stage.ShowPodium(slots, sizes);
-        winnerText.text = shownResults.Count > 0 ? "Kazanan: P" + (shownResults[0].slot + 1) + "!" : "Yarış bitti!";
+        winnerText.text = shownResults.Count > 0 ? "Kazanan: " + SnowballNetwork.NameOf(shownResults[0].slot) + "!" : "Yarış bitti!";
         winnerText.color = shownResults.Count > 0 ? Color.Lerp(Color.white, KisUI.PlayerColor(shownResults[0].slot), 0.35f) : Color.white;
         tableNote.text = Summary();
     }
@@ -142,7 +145,7 @@ public partial class GameUI
     {
         if (shownResults.Count == 0) return "";
         var w = shownResults[0];
-        string who = "P" + (w.slot + 1);
+        string who = SnowballNetwork.NameOf(w.slot);
         if (w.arrival == 1) return who + " hem ilk geldi hem de en çok puanı topladı.";
         if (w.arrival == 0) return who + " yetişemedi ama topunun boyu ve köy yıkımıyla kazandı!";
         return who + " " + w.arrival + ". geldi ama topunu büyük tuttu ve köyü dağıttı.";
@@ -169,7 +172,7 @@ public partial class GameUI
             row.root.localScale = new Vector3(1f, appear, 1f);
             row.highlight.enabled = e.slot == me;
             row.dot.color = KisUI.PlayerColor(e.slot);
-            row.player.text = "P" + (e.slot + 1);
+            row.player.text = ShortName(SnowballNetwork.NameOf(e.slot), 10);
             row.arrival.text = (e.Finished ? e.arrival + ". " : "— ") + "+" + e.ArrivalPoints;
             row.arrival.color = e.Finished ? Color.white : KisUI.Hex("BFD0EE");
             row.size.text = e.size.ToString("0.0") + "m +" + e.SizePoints;
