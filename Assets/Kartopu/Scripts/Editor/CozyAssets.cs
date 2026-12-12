@@ -109,7 +109,7 @@ public static partial class PrototypeSceneBuilder
             {
                 // Kartopu modeliyle aynı ölçekte yerleştir; topun tepesinde modellendiyse (taç gibi) olduğu gibi kalır.
                 root = Normalized(model, "Aksesuar_" + name, center, k);
-                if (!IsSeatedOnBall(root)) FitOnTop(root);
+                if (!IsSeatedOnBall(root) && !IsWornAroundBall(root)) FitOnTop(root);
             }
             else
             {
@@ -130,6 +130,18 @@ public static partial class PrototypeSceneBuilder
         if (!WorldBounds(root, out Bounds b)) return false;
         float horiz = new Vector2(b.center.x, b.center.z).magnitude;
         return horiz < 0.25f && b.min.y > 0.15f && b.min.y < 0.6f && b.size.y < 1.2f && Mathf.Max(b.size.x, b.size.z) < 1.6f;
+    }
+
+    /// <summary>
+    /// Topu saran aksesuar mı (geyik tokası, ağaç tokası gibi)? Toka topun yanlarından aşağı iner, bu yüzden
+    /// "tepede oturuyor" testine uymaz; ama topla aynı yerde modellendiyse olduğu gibi kalmalı, küçültülmemeli.
+    /// </summary>
+    static bool IsWornAroundBall(GameObject root)
+    {
+        if (!WorldBounds(root, out Bounds b)) return false;
+        float horiz = new Vector2(b.center.x, b.center.z).magnitude;
+        return horiz < 0.35f && b.min.y > -0.65f && b.max.y > 0.45f && b.max.y < 1.6f
+               && Mathf.Max(b.size.x, b.size.z) < 2.2f && Mathf.Min(b.size.x, b.size.z) < 1.3f;
     }
 
     /// <summary>Topa göre modellenmemiş aksesuarı tepeye oturt: genişliği ~0.75, tabanı topun tepesine hafif gömülü.</summary>

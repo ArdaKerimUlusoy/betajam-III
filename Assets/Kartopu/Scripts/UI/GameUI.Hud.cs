@@ -46,7 +46,7 @@ public partial class GameUI
     float finishShownUntil;
     BuffType lastHeld;
     bool lastSlowed;
-    bool deadlineToasted;
+    bool deadlineToasted, lastConsumed;
     // İsim etiketleri
     readonly Text[] nameTags = new Text[4];
 
@@ -349,13 +349,21 @@ public partial class GameUI
         bigText.color = big == "BAŞLA!" ? KisUI.Gold : Color.white;
         bigText.rectTransform.localScale = Vector3.one * Pop(Time.time - bigSince, 0.45f);
 
+        bool consumed = ball && ball.Consumed;
+        if (consumed && !lastConsumed)
+        {
+            Toast("Kartopun köyde tamamen eridi!", KisUI.Gold);
+            villageSince = Time.time;
+        }
+        lastConsumed = consumed;
+
         int village = me ? me.VillagePoints : 0;
         if (village != lastVillage)
         {
             if (village > lastVillage) villageSince = Time.time;
             lastVillage = village;
         }
-        villageText.text = village > 0 ? "KÖY YIKIMI  +" + village : "";
+        villageText.text = village > 0 ? (consumed ? "ERİDİN!  KÖY PUANI  +" + village : "KÖY YIKIMI  +" + village) : "";
         villageText.rectTransform.localScale = Vector3.one * Pop(Time.time - villageSince, 0.25f);
 
         // ---- İzleyici modu

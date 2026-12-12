@@ -4,38 +4,91 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#cfe0f7">
+<meta name="theme-color" content="#cfe0f5">
 <title>Kartopu Kumanda</title>
 <style>
-  :root { --ink:#1f2b45; --snow:#f5f8fd; --sky:#cfe0f7; --fire:#ff6b5b; --buff:#6b8cff; }
+  @font-face { font-family:"Baloo"; src:url("Baloo2-ExtraBold.ttf") format("truetype"); font-weight:800; font-display:swap; }
+  :root { --navy:#23345C; --muted:#5D6F96; --snow:#F7FAFF; --ice:#CFE0F5; --ice2:#DCE8F8; --iceShadow:#9DB6DC;
+          --berry:#D94A4A; --berryDark:#A8343A; --pine:#2F6B4F; --pineDark:#1F4A36; --gold:#F2B950; --goldDark:#B8862F; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
-  html,body { margin:0; height:100%; background:var(--sky); color:var(--ink);
-    font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; touch-action:none; }
-  .screen { position:fixed; inset:0; display:none; }
+  html,body { margin:0; height:100%; color:var(--navy); overflow:hidden; touch-action:none;
+    font-family:"Baloo", system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; font-weight:800;
+    background:linear-gradient(180deg,#B9CDEA 0%,#CFE0F5 45%,#EAF1FB 100%); }
+  .screen { position:fixed; inset:0; display:none; z-index:2; }
   .screen.on { display:flex; }
 
+  /* Arka plan: tepeler, çamlar, kar yağışı */
+  #scene { position:fixed; inset:0; z-index:0; pointer-events:none; }
+  #scene svg { position:absolute; left:0; bottom:0; width:100%; height:42%; }
+  .flake { position:fixed; top:-12px; z-index:1; border-radius:50%; background:#fff; opacity:.85; pointer-events:none;
+    animation:fall linear infinite; }
+  @keyframes fall { to { transform:translate3d(var(--dx),110vh,0); } }
+
+  /* Yılbaşı ışıkları */
+  .lights { position:absolute; left:0; right:0; top:0; height:34px; display:flex; justify-content:space-around;
+    align-items:flex-start; pointer-events:none; }
+  .lights::before { content:""; position:absolute; left:-2%; right:-2%; top:-14px; height:30px; border-bottom:3px solid #3a4a6a;
+    border-radius:0 0 50% 50%/0 0 100% 100%; }
+  .lights i { position:relative; top:12px; width:12px; height:17px; border-radius:50% 50% 50% 50%/60% 60% 40% 40%;
+    background:var(--c); box-shadow:0 0 10px 2px var(--c); animation:twinkle 1.6s ease-in-out infinite; animation-delay:var(--d); }
+  .lights i::before { content:""; position:absolute; top:-5px; left:3px; width:6px; height:6px; background:#3a4a6a; border-radius:2px; }
+  @keyframes twinkle { 50% { opacity:.35; box-shadow:0 0 2px 0 var(--c); } }
+
   /* Giriş */
-  #join { flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:20px; text-align:center; }
-  #join h1 { margin:0; font-size:28px; letter-spacing:1px; }
-  #code { font-size:44px; width:220px; text-align:center; letter-spacing:12px; padding:8px; border-radius:14px;
-    border:3px solid var(--ink); background:var(--snow); color:var(--ink); }
-  .big { font-size:22px; font-weight:700; padding:14px 40px; border-radius:16px; border:0; background:var(--ink); color:#fff; }
-  #msg { min-height:22px; font-size:15px; opacity:.85; max-width:420px; }
+  #join { flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:20px; text-align:center; }
+  #join h1 { margin:0; line-height:.9; font-size:54px; letter-spacing:1px; color:var(--navy); text-shadow:0 3px 0 #fff; }
+  #join h1 span { display:block; font-size:34px; color:var(--berry); letter-spacing:4px; }
+  .card { background:var(--snow); border-radius:28px; padding:20px 24px; box-shadow:0 7px 0 var(--iceShadow);
+    display:flex; flex-direction:column; align-items:center; gap:12px; max-width:420px; width:100%; }
+  #hint { font-size:18px; color:var(--muted); }
+  #code { font-family:inherit; font-weight:800; font-size:46px; width:230px; text-align:center; letter-spacing:14px; padding:6px 0 0 14px;
+    border-radius:20px; border:0; background:var(--ice2); color:var(--navy); box-shadow:inset 0 3px 0 rgba(35,52,92,.12); outline:none; }
+  .big { font-family:inherit; font-weight:800; font-size:28px; padding:12px 48px 8px; border-radius:40px; border:0; color:#fff;
+    background:var(--berry); box-shadow:0 7px 0 var(--berryDark); transition:transform .06s, box-shadow .06s; }
+  .big:active { transform:translateY(5px); box-shadow:0 2px 0 var(--berryDark); }
+  #msg { min-height:24px; font-size:17px; color:var(--berryDark); max-width:420px; }
+  .mascot { width:92px; height:100px; }
 
   /* Kumanda */
-  #pad { align-items:stretch; }
-  .btn { flex:0 0 30%; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:800;
-    color:#fff; border:0; margin:10px; border-radius:24px; letter-spacing:1px; }
-  #buff { background:var(--buff); }
-  #fire { background:var(--fire); }
-  .btn.down { filter:brightness(.8); transform:scale(.97); }
-  #mid { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
-  #dial { width:150px; height:150px; border-radius:50%; background:var(--snow); position:relative; border:3px solid var(--ink); }
-  #dot { width:30px; height:30px; border-radius:50%; background:var(--ink); position:absolute; left:60px; top:60px; }
-  #state { font-size:14px; text-align:center; }
+  #pad { align-items:stretch; padding:30px 6px 10px; }
+  .btn { flex:0 0 30%; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+    font-family:inherit; font-weight:800; font-size:30px; letter-spacing:1px; color:#fff; border:0; margin:10px 8px 18px;
+    border-radius:34px; transition:transform .05s, box-shadow .05s; text-shadow:0 2px 0 rgba(0,0,0,.18); }
+  .btn small { font-size:14px; opacity:.85; letter-spacing:.5px; }
+  .btn svg { width:64px; height:64px; filter:drop-shadow(0 3px 0 rgba(0,0,0,.18)); }
+  /* BUFF = hediye paketi */
+  #buff { background:
+      linear-gradient(90deg, transparent 44%, var(--gold) 44% 56%, transparent 56%),
+      linear-gradient(0deg, transparent 44%, var(--gold) 44% 56%, transparent 56%), var(--pine);
+    box-shadow:0 10px 0 var(--pineDark); }
+  #buff .bow { position:absolute; top:-22px; width:70px; height:34px; }
+  #buff .label { background:var(--snow); color:var(--pine); border-radius:16px; padding:2px 16px 0; text-shadow:none;
+    box-shadow:0 3px 0 rgba(0,0,0,.15); }
+  /* KAR AT = kırmızı kartopu düğmesi */
+  #fire { background:radial-gradient(circle at 50% 35%, #E86060 0%, var(--berry) 60%); box-shadow:0 10px 0 var(--berryDark); }
+  .btn.down { transform:translateY(8px); }
+  #buff.down { box-shadow:0 2px 0 var(--pineDark); }
+  #fire.down { box-shadow:0 2px 0 var(--berryDark); }
+
+  #mid { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; }
+  /* Kar küresi: eğimi gösterir */
+  #globe { position:relative; width:170px; height:190px; }
+  #dial { position:absolute; left:10px; top:0; width:150px; height:150px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #ffffff 0%, #E6EFFA 45%, #C9DAF1 100%);
+    box-shadow:inset 0 -6px 0 rgba(157,182,220,.6), 0 0 0 5px rgba(255,255,255,.7); overflow:hidden; }
+  #dial::before { content:""; position:absolute; left:50%; top:8px; bottom:8px; border-left:2px dashed rgba(93,111,150,.25); }
+  #dial::after { content:""; position:absolute; top:50%; left:8px; right:8px; border-top:2px dashed rgba(93,111,150,.25); }
+  #dot { width:30px; height:30px; border-radius:50%; position:absolute; left:60px; top:60px; z-index:1;
+    background:radial-gradient(circle at 35% 30%, #fff 0%, #F7FAFF 50%, #CBD9EE 100%); box-shadow:0 3px 0 rgba(35,52,92,.25); }
+  #base { position:absolute; left:20px; right:20px; bottom:0; height:44px; border-radius:12px 12px 22px 22px;
+    background:linear-gradient(180deg,#B5473F,#8C2A30); box-shadow:0 4px 0 #5e1c20; display:flex; align-items:center; justify-content:center;
+    color:#FFE3B0; font-size:15px; letter-spacing:1px; }
+  #state { font-size:17px; text-align:center; color:var(--navy); }
   .row { display:flex; gap:8px; }
-  .small { font-size:13px; padding:6px 10px; border-radius:10px; border:2px solid var(--ink); background:var(--snow); color:var(--ink); }
-  .small.on { background:var(--ink); color:#fff; }
+  .small { font-family:inherit; font-weight:800; font-size:14px; padding:6px 12px 3px; border-radius:16px; border:0; background:var(--snow);
+    color:var(--navy); box-shadow:0 4px 0 var(--iceShadow); }
+  .small.on { background:var(--navy); color:#fff; box-shadow:0 4px 0 #121C35; }
+  .tip { font-size:13px; color:var(--muted); }
 
   /* Telefon dik kalsa bile (otomatik döndürme kapalı) kumandayı yan çiz:
      ekranı 90° çevirip yatay bir sayfa gibi gösteriyoruz. */
@@ -45,29 +98,60 @@
 </head>
 <body>
 
+<div id="scene">
+  <svg viewBox="0 0 800 300" preserveAspectRatio="none" aria-hidden="true">
+    <polygon points="0,120 120,40 230,110 360,20 470,100 600,30 720,95 800,60 800,300 0,300" fill="#C3D5EE"/>
+    <polygon points="110,48 130,40 150,52 135,60" fill="#fff"/><polygon points="345,30 360,20 378,32 362,40" fill="#fff"/>
+    <polygon points="585,40 600,30 618,42 603,50" fill="#fff"/>
+    <path d="M0 190 Q200 120 420 175 T800 150 L800 300 L0 300 Z" fill="#EAF1FB"/>
+    <path d="M0 240 Q260 190 520 235 T800 225 L800 300 L0 300 Z" fill="#F7FAFF"/>
+    <g fill="#2F6B4F">
+      <polygon points="40,200 62,150 84,200"/><polygon points="46,175 62,138 78,175"/>
+      <polygon points="700,190 726,132 752,190"/><polygon points="707,162 726,118 745,162"/>
+      <polygon points="660,205 678,165 696,205"/>
+    </g>
+    <g fill="#fff"><polygon points="56,150 62,138 68,150"/><polygon points="719,132 726,118 733,132"/></g>
+  </svg>
+</div>
+
 <div id="join" class="screen on">
-  <h1>KARTOPU KUMANDA</h1>
-  <div>Oyun ekranındaki 4 haneli kodu gir</div>
-  <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
-  <button id="go" class="big">BAĞLAN</button>
+  <svg class="mascot" viewBox="0 0 200 230" aria-hidden="true">
+    <ellipse cx="100" cy="222" rx="66" ry="8" fill="#C9D8EE"/>
+    <circle cx="100" cy="140" r="80" fill="#F7FAFF" stroke="#C9D8EE" stroke-width="5"/>
+    <path d="M58 70 Q100 -10 160 18 L150 34 Q110 18 142 70 Z" fill="#D94A4A"/>
+    <rect x="52" y="62" width="96" height="20" rx="10" fill="#F7FAFF" stroke="#DDE8F6" stroke-width="3"/>
+    <circle cx="158" cy="22" r="13" fill="#F7FAFF" stroke="#DDE8F6" stroke-width="3"/>
+  </svg>
+  <h1>KARTOPU<span>KUMANDA</span></h1>
+  <div class="card">
+    <div id="hint">Oyun ekranındaki 4 haneli kodu gir</div>
+    <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+    <button id="go" class="big">BAĞLAN</button>
+  </div>
   <div id="msg"></div>
 </div>
 
 <div id="pad" class="screen">
-  <button id="buff" class="btn">BUFF</button>
+  <div class="lights" id="lights"></div>
+  <button id="buff" class="btn">
+    <svg class="bow" viewBox="0 0 70 34" aria-hidden="true"><path d="M35 30 C20 4 2 6 6 22 C9 32 26 30 35 30 Z M35 30 C50 4 68 6 64 22 C61 32 44 30 35 30 Z" fill="#F2B950" stroke="#B8862F" stroke-width="3"/><circle cx="35" cy="28" r="6" fill="#F2B950" stroke="#B8862F" stroke-width="3"/></svg>
+    <span class="label">BUFF</span>
+  </button>
   <div id="mid">
-    <div id="dial"><div id="dot"></div></div>
+    <div id="globe"><div id="dial"><div id="dot"></div></div><div id="base">EĞ · DÖN</div></div>
     <div id="state">Bağlı</div>
     <div class="row">
       <button id="cal" class="small">Kalibre et</button>
       <button id="invS" class="small">Dönüş ters</button>
       <button id="invT" class="small">Gaz ters</button>
     </div>
-    <div style="font-size:12px;opacity:.7">Ekrana çift dokun = şu anki duruş "düz" olur</div>
+    <div class="tip">Ekrana çift dokun = şu anki duruş "düz" olur</div>
   </div>
-  <button id="fire" class="btn">KAR AT</button>
+  <button id="fire" class="btn">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="#F7FAFF"/><circle cx="24" cy="24" r="5" fill="#fff"/><path d="M50 22a26 26 0 0 1-6 34a22 22 0 0 0 6-34z" fill="#DCE8F8"/></svg>
+    KAR AT
+  </button>
 </div>
-
 
 <script>
 (() => {
@@ -94,8 +178,25 @@
   if (qrCode) {
     // QR'dan gelindi: kod hazır, sadece bir dokunuş (iOS sensör izni için şart).
     $("code").style.display = "none";
-    document.querySelector("#join > div").textContent = "Kod " + qrCode + " hazır. Telefonu yan tutup başla.";
+    $("hint").textContent = "Kod " + qrCode + " hazır. Telefonu yan tutup başla!";
     $("go").textContent = "BAŞLA";
+  }
+
+  // ---------- Süs: kar taneleri + yılbaşı ışıkları ----------
+  for (let i = 0; i < 26; i++) {
+    const f = document.createElement("div");
+    const size = 4 + Math.random() * 7;
+    f.className = "flake";
+    f.style.cssText = `left:${Math.random() * 100}vw;width:${size}px;height:${size}px;` +
+      `animation-duration:${7 + Math.random() * 8}s;animation-delay:${-Math.random() * 12}s;--dx:${(Math.random() - .5) * 60}px`;
+    document.body.appendChild(f);
+  }
+  const lightColors = ["#FF5959", "#F2B950", "#59D966", "#4D99FF"];
+  for (let i = 0; i < 16; i++) {
+    const l = document.createElement("i");
+    l.style.setProperty("--c", lightColors[i % 4]);
+    l.style.setProperty("--d", (i % 4) * 0.4 + "s");
+    $("lights").appendChild(l);
   }
 
   // ---------- Sensör ----------

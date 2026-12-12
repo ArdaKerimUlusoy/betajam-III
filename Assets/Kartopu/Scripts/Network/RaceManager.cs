@@ -54,6 +54,8 @@ public class RaceManager : NetworkBehaviour
     public float finishWindowSeconds = 30f;
     [Tooltip("Bitişten sonra köyde yuvarlanmak için en fazla süre (sn). Top durunca daha erken biter.")]
     public float villageRunSeconds = 15f;
+    [Tooltip("Köy koşusu en fazla bu kadar sürer (top erimeye devam ederken). villageRunSeconds bundan küçükse bu kullanılır.")]
+    public float villageRunMaxSeconds = 25f;
 
     readonly NetworkVariable<RaceState> state = new NetworkVariable<RaceState>(RaceState.Lobi);
     readonly NetworkVariable<int> countdown = new NetworkVariable<int>(0);
@@ -259,12 +261,12 @@ public class RaceManager : NetworkBehaviour
             // Bitirdi: köyde yuvarlanıyor. Durunca ya da süre dolunca "tamam".
             finishers++;
             double since = Now - finishedAt[p.Slot];
-            if ((since > 2.0 && p.Ball.Speed < 1f) || since > villageRunSeconds) settled++;
+            if (p.Ball.Consumed || (since > 2.0 && p.Ball.Speed < 1f) || since > Mathf.Max(villageRunSeconds, villageRunMaxSeconds)) settled++;
         }
 
         bool everyoneDone = racers > 0 && settled >= racers;
         bool timeUp = finishDeadline.Value >= 0 && Now >= finishDeadline.Value &&
-                      (settled >= finishers || Now >= finishDeadline.Value + villageRunSeconds);
+                      (settled >= finishers || Now >= finishDeadline.Value + Mathf.Max(villageRunSeconds, villageRunMaxSeconds));
         if (everyoneDone || timeUp) ServerEndRace(t);
     }
 

@@ -21,7 +21,7 @@ const IDLE_EXIT_MIN = 20; // hiç oyun bağlı değilse bu kadar dakika sonra ka
 
 // ---------------- HTTP: telefon sayfası ----------------
 const PUBLIC_DIR = path.join(__dirname, "public");
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".ttf": "font/ttf" };
 
 const server = http.createServer((req, res) => {
   let urlPath = decodeURIComponent((req.url || "/").split("?")[0]);

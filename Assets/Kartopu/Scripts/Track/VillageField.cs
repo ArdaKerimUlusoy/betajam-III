@@ -27,6 +27,10 @@ public class VillageField : MonoBehaviour
     public float cellSize = 4f;
     [Tooltip("Yıkılan her yapının topu yavaşlatma katsayısı (kütle / top boyutu² ile çarpılır).")]
     public float speedLossPerMass = 0.035f;
+    [Tooltip("Yıkılan her yapı topu kütlesi × bu kadar metre eritir. Top minimuma inince yok olur.")]
+    public float erodePerMass = 0.012f;
+    [Tooltip("Yıkılan her yapının topu yavaşlatması (kütle / boyut² ile çarpılır). Küçük tutulur ki top erimeden durmasın.")]
+    public float slowPerMass = 0.018f;
     [Tooltip("Bu kadar saniye savrulup kaybolur.")]
     public float flyLife = 1.8f;
 
@@ -95,7 +99,7 @@ public class VillageField : MonoBehaviour
 
         foreach (var ball in SnowballController.All)
         {
-            if (!ball) continue;
+            if (!ball || ball.Consumed) continue;
             Vector3 p = ball.transform.position;
             Vector3 vel = lastPos.TryGetValue(ball, out var lp) && dt > 0f ? (p - lp) / dt : Vector3.zero;
             if (vel.sqrMagnitude > 60f * 60f) vel = Vector3.zero; // ışınlanma
@@ -118,7 +122,7 @@ public class VillageField : MonoBehaviour
                 if (!grid.TryGetValue(Key(x, z), out var list)) continue;
                 foreach (int i in list)
                 {
-                    if (broken[i]) continue;
+                    if (broken[i] || ball.Consumed) continue;
                     Vector3 d = basePos[i] - p;
                     float horiz = new Vector2(d.x, d.z).magnitude;
                     if (horiz > r + items[i].radius * 0.85f) continue;
@@ -158,9 +162,9 @@ public class VillageField : MonoBehaviour
             if (net) net.ServerAddVillagePoints(items[i].points);
             else OfflinePoints += items[i].points;
             float size = Mathf.Max(0.4f, ball.CurrentSize);
-            ball.Nudge(Mathf.Clamp01(1f - speedLossPerMass * items[i].mass / (size * size)));
-            // köyde her çarptığın yapı topundan biraz kar koparır (büyük yapı daha çok)
-            ball.Shrink(Mathf.Clamp(0.006f * items[i].radius, 0.003f, 0.015f));
+            ball.Nudge(Mathf.Clamp01(1f - slowPerMass * items[i].mass / (size * size)));
+            // Yıktıkça erir (büyük yapı daha çok); tamamen erirse top yok olur ve köy koşusu biter.
+            ball.Erode(erodePerMass * items[i].mass);
         }
     }
 

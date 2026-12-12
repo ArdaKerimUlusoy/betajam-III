@@ -36,6 +36,9 @@ public class SnowballNetwork : NetworkBehaviour
     readonly NetworkVariable<bool> phoneOn = new NetworkVariable<bool>(
         false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
 
+    // Köyde eriyip yok oldu mu? (sunucu yazar)
+    readonly NetworkVariable<bool> consumed = new NetworkVariable<bool>(false);
+
     public bool Ready => ready.Value;
     public bool PhoneOn => phoneOn.Value;
 
@@ -155,6 +158,7 @@ public class SnowballNetwork : NetworkBehaviour
             ball.SetInput(i.x, i.y);
 
             size.Value = ball.CurrentSize;
+            if (consumed.Value != ball.Consumed) consumed.Value = ball.Consumed;
             heading.Value = ball.Heading;
             speed.Value = ball.Speed;
             heldBuff.Value = (byte)buffs.Held;
@@ -163,6 +167,7 @@ public class SnowballNetwork : NetworkBehaviour
         else
         {
             ball.ApplyRemoteState(size.Value, heading.Value, speed.Value);
+            if (ball.Consumed != consumed.Value) ball.SetConsumed(consumed.Value);
             buffs.SetRemoteState((BuffType)heldBuff.Value, (BuffEffect)buffEffects.Value);
         }
     }

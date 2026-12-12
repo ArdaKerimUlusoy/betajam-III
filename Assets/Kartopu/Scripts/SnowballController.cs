@@ -202,7 +202,7 @@ public class SnowballController : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (IsRemote) return;
+        if (IsRemote || Consumed) return;
         float dt = Time.fixedDeltaTime;
         float k = 1f - Mathf.Exp(-inputResponse * dt);
         steer = Mathf.Lerp(steer, autopilot ? 0f : steerInput, k);
@@ -291,7 +291,7 @@ public class SnowballController : MonoBehaviour
             float mult = growthMultiplier * PileMultiplier() * (bf ? bf.GrowthMultiplier : 1f);
             if (Surface == TrackSurface.Camur)
                 TargetSize = Mathf.Max(minSize, TargetSize - 0.12f * dt); // GDD: çamurda sürekli erime
-            else if (TargetSize < maxSize)
+            else if (TargetSize < maxSize && !autopilot) // köyde (otomatik pilot) büyümez, yıktıkça erir
                 TargetSize = Mathf.Min(maxSize, TargetSize + growthPerMeter * mult * dist);
         }
 
@@ -408,8 +408,60 @@ public class SnowballController : MonoBehaviour
         Velocity += velocityChange;
     }
 
+    // ---------------- Köyde erime ----------------
+
+    /// <summary>Köyde yıka yıka tamamen eridi: görünmez, hareket etmez (yeni yarışta geri gelir).</summary>
+    public bool Consumed { get; private set; }
+    /// <summary>Eriyip yok olduğu an (yerel olay: efekt/ses için).</summary>
+    public event Action ConsumedNow;
+    readonly List<Renderer> hiddenRenderers = new List<Renderer>();
+
+    /// <summary>Köyde bir şey yıkınca boyut kaybı (yetkili tarafta). Minimuma inince top yok olur.</summary>
+    public void Erode(float meters)
+    {
+        if (IsRemote || Consumed) return;
+        TargetSize = TargetSize - meters;
+        if (TargetSize <= minSize + 0.001f) SetConsumed(true);
+        else TargetSize = Mathf.Max(minSize, TargetSize);
+    }
+
+    /// <summary>Erimiş/normal durumu uygula (ağda istemciler de bunu çağırır).</summary>
+    public void SetConsumed(bool on)
+    {
+        if (Consumed == on) return;
+        Consumed = on;
+        if (on)
+        {
+            hiddenRenderers.Clear();
+            foreach (var r in GetComponentsInChildren<Renderer>())
+                if (r.enabled) { r.enabled = false; hiddenRenderers.Add(r); }
+        }
+        else
+        {
+            foreach (var r in hiddenRenderers) if (r) r.enabled = true;
+            hiddenRenderers.Clear();
+        }
+        if (on)
+        {
+            Speed = 0f;
+            if (!IsRemote)
+            {
+                Velocity = Vector3.zero;
+                CurrentSize = TargetSize = minSize;
+                rb.isKinematic = true;
+            }
+            // Son "puf": kar patlaması + ses + sarsıntı
+            SnowFX.Burst(transform.position, Mathf.Max(0.6f, Radius) * 2.5f, 40);
+            SoundBank.Play(SoundBank.Sfx.Break, transform.position, 0.9f, 0.7f);
+            if (SnowballCamera.Main && SnowballCamera.Main.target == this) SnowballCamera.Main.AddShake(0.25f);
+            ConsumedNow?.Invoke();
+        }
+        else if (!IsRemote) rb.isKinematic = false;
+    }
+
     public void ResetBall()
     {
+        SetConsumed(false);
         autopilot = false;
         lastGroundedProgress = 0f;
         if (Buffs) Buffs.ResetAll();

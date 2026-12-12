@@ -35,6 +35,7 @@ static class KartopuAccessoryAutoBuild
 {
     const string FbxDir = "Assets/Kartopu/Modeller/Aksesuarlar";
     const string PrefabDir = "Assets/Kartopu/Resources/Aksesuarlar";
+    const int FitVersion = 2; // 2: tokalar (geyik, ağaç) topu sarar, küçültülmez
 
     static KartopuAccessoryAutoBuild()
     {
@@ -50,8 +51,11 @@ static class KartopuAccessoryAutoBuild
         foreach (var f in fbxFiles) { var t = File.GetLastWriteTimeUtc(f); if (t > newestFbx) newestFbx = t; }
         foreach (var f in prefabFiles) { var t = File.GetLastWriteTimeUtc(f); if (t < oldestPrefab) oldestPrefab = t; }
         // Yeni ya da değişmiş aksesuar modeli varsa prefab'ları yeniden kur.
-        if (fbxFiles.Length > prefabFiles.Length || newestFbx > oldestPrefab)
+        // Yerleştirme kuralı değişince (FitVersion) de bir kez yeniden kur.
+        bool oldRules = EditorPrefs.GetInt("kartopu_aksesuar_surum", 0) < FitVersion;
+        if (fbxFiles.Length > prefabFiles.Length || newestFbx > oldestPrefab || oldRules)
         {
+            EditorPrefs.SetInt("kartopu_aksesuar_surum", FitVersion);
             Debug.Log($"Kartopu: aksesuar modelleri değişmiş ({fbxFiles.Length} model) — aksesuarlar yeniden kuruluyor.");
             PrototypeSceneBuilder.BuildAccessories();
         }
