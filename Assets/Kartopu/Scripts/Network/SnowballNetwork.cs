@@ -29,6 +29,19 @@ public class SnowballNetwork : NetworkBehaviour
     // İstemci tahmini için sunucunun gerçek konumu/hızı (sahibi kendi tahminini buna göre düzeltir)
     readonly NetworkVariable<Vector3> srvPos = new NetworkVariable<Vector3>();
     readonly NetworkVariable<Vector3> srvVel = new NetworkVariable<Vector3>();
+    // Girdi sıra numarası: sahip her fizik adımında artırır; sunucu hangi girdiyi işlediğini geri yollar.
+    // Böylece sahip, sunucunun konumunu KENDİ geçmişindeki aynı ana ait konumla karşılaştırır
+    // (eskiden şimdiki konumla karşılaştırıyordu: sunucu hep ~3 adım geride olduğu için top sürekli
+    //  geriye çekiliyor, klavyede bile "ping varmış gibi" hissediliyordu).
+    readonly NetworkVariable<int> inputSeq = new NetworkVariable<int>(
+        0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+    readonly NetworkVariable<int> srvSeq = new NetworkVariable<int>();
+
+    const int HistorySize = 256;
+    readonly Vector3[] histPos = new Vector3[HistorySize];
+    readonly Vector3[] histVel = new Vector3[HistorySize];
+    readonly float[] histHeading = new float[HistorySize];
+    int localSeq;
 
     [Header("İstemci tahmini (host dışındaki oyuncular)")]
     [Tooltip("Kendi topunu yerelde anında hareket ettir; kapalıysa eski usul (her şey sunucudan, gecikmeli).")]
@@ -257,6 +270,7 @@ public class SnowballNetwork : NetworkBehaviour
             speed.Value = ball.Speed;
             srvPos.Value = rb.position;
             srvVel.Value = ball.CurrentVelocity;
+            srvSeq.Value = inputSeq.Value;
             heldBuff.Value = (byte)buffs.Held;
             buffEffects.Value = (byte)buffs.Effects;
             var cap = swallow.Captor ? swallow.Captor.GetComponent<SnowballNetwork>() : null;
@@ -278,6 +292,12 @@ public class SnowballNetwork : NetworkBehaviour
     }
 
     // ---------------- İstemci tahmini ----------------
+
+    /// <summary>Düzeltme uygulanınca geçmişi de kaydır (aynı farkı tekrar tekrar düzeltmemek için).</summary>
+    void ShiftHistory(Vector3 delta)
+    {
+        for (int k = 0; k < HistorySize; k++) histPos[k] += delta;
+    }
 
     void SetPredicting(bool on)
     {
@@ -308,34 +328,51 @@ public class SnowballNetwork : NetworkBehaviour
         else if (ball.Autopilot) ball.SetAutopilot(false, 0f);
         ball.SetInput(i.x, i.y);
 
-        // Sunucudan gelen konum ~1 gidiş-dönüş eski: hızıyla o kadar ileri taşıyıp karşılaştır.
-        float rtt = 0.1f;
-        try { rtt = NetworkManager.NetworkConfig.NetworkTransport.GetCurrentRtt(NetworkManager.ServerClientId) / 1000f; }
-        catch { /* taşıyıcı RTT veremiyorsa varsayılan */ }
-        rtt = Mathf.Clamp(rtt, 0.02f, 0.4f);
-        Vector3 target = srvPos.Value + srvVel.Value * rtt;
-        Vector3 err = target - rb.position;
+        // Bu adımın kaydı: girdi numarası + adım öncesi konum (sunucu da konumu adım öncesi yazar).
+        localSeq++;
+        inputSeq.Value = localSeq;
+        int slotNow = localSeq % HistorySize;
+        histPos[slotNow] = rb.position;
+        histVel[slotNow] = ball.CurrentVelocity;
+        histHeading[slotNow] = ball.Heading;
 
         float dt = Time.fixedDeltaTime;
+        int sSeq = srvSeq.Value;
+        int age = localSeq - sSeq;
+        bool haveHistory = sSeq > 0 && age >= 0 && age < HistorySize - 1;
+
+        // Sunucunun konumu hangi andaysa, benim o andaki konumumla kıyasla.
+        Vector3 err;
+        if (haveHistory) err = srvPos.Value - histPos[sSeq % HistorySize];
+        else err = (srvPos.Value + srvVel.Value * (age > 0 ? Mathf.Min(age, 30) * dt : 0f)) - rb.position;
         float e = err.magnitude;
-        // Büyük fark kısa süre sürerse (anlık paket gecikmesi) ışınlama yok, sadece daha sert düzelt.
-        // Gerçekten kopmuşsa (düşüş, checkpoint, yarış başı: çok büyük fark ya da 0.4 sn'den uzun) ışınla.
+
+        // Gerçekten kopmuşsa (düşüş, checkpoint, yarış başı, yutulma sonrası): ışınla.
         bigErrorTime = e > snapDistance ? bigErrorTime + dt : 0f;
-        if (e > snapDistance * 3f || bigErrorTime > 0.4f)
+        if (e > snapDistance * 3f || bigErrorTime > 0.3f)
         {
-            ball.SnapPredicted(target, srvVel.Value, heading.Value);
+            Vector3 p = srvPos.Value + srvVel.Value * Mathf.Clamp(age, 0, 30) * dt;
+            ShiftHistory(p - rb.position);
+            ball.SnapPredicted(p, srvVel.Value, heading.Value);
             bigErrorTime = 0f;
             return;
         }
 
-        // Fark büyüdükçe düzeltme hızlanır (küçük farkta görünmez, büyük farkta hızlı toparlar).
-        float k = positionCorrection * (1f + e);
-        Vector3 posFix = e > 0.15f ? err * (1f - Mathf.Exp(-k * dt)) : Vector3.zero;
-        // Hız: sadece belirgin fark varsa (engel/isabet sunucuda yavaşlattıysa) yaklaştır
-        float velBlend = (srvVel.Value - ball.CurrentVelocity).sqrMagnitude > 2.5f * 2.5f ? 1f - Mathf.Exp(-6f * dt) : 0f;
-        // Yön: sadece çok ayrıldıysa (sunucu savurdu/otomatik pilot)
-        float headBlend = Mathf.Abs(Mathf.DeltaAngle(ball.Heading, heading.Value)) > 25f ? 1f - Mathf.Exp(-3f * dt) : 0f;
-        ball.CorrectPredicted(posFix, srvVel.Value, velBlend, heading.Value, headBlend);
+        // Küçük farklar (adım hizası, yuvarlama) yok sayılır; anlamlı fark yavaşça kapatılır.
+        Vector3 posFix = Vector3.zero;
+        if (e > 0.6f)
+        {
+            posFix = err * (1f - Mathf.Exp(-positionCorrection * dt));
+            ShiftHistory(posFix);
+        }
+        Vector3 velErr = haveHistory ? srvVel.Value - histVel[sSeq % HistorySize] : Vector3.zero;
+        float velBlend = velErr.sqrMagnitude > 3f * 3f ? 1f - Mathf.Exp(-4f * dt) : 0f;
+        float headErr = haveHistory ? Mathf.DeltaAngle(histHeading[sSeq % HistorySize], heading.Value) : 0f;
+        float headBlend = Mathf.Abs(headErr) > 20f ? 1f - Mathf.Exp(-3f * dt) : 0f;
+        ball.CorrectPredicted(posFix, ball.CurrentVelocity + velErr, velBlend, ball.Heading + headErr, headBlend);
+        // Uygulanan düzeltmeyi geçmişe de yansıt; aynı farkı bir sonraki adımda tekrar düzeltmeyelim.
+        if (velBlend > 0f) { Vector3 dv = velErr * velBlend; for (int k = 0; k < HistorySize; k++) histVel[k] += dv; }
+        if (headBlend > 0f) { float dh = headErr * headBlend; for (int k = 0; k < HistorySize; k++) histHeading[k] += dh; }
     }
 
     // ---------------- Sunucu komutları ----------------
