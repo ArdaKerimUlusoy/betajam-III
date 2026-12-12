@@ -73,6 +73,24 @@ public class SnowballThrower : MonoBehaviour
     int nextId;
     static Material projectileMat;
 
+    /// <summary>
+    /// Atılan kar: parlak beyaz, hafif kendi ışığı olan malzeme (gölgede de taş gibi gri görünmesin).
+    /// </summary>
+    static Material MakeSnowMaterial()
+    {
+        var shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (!shader) shader = Shader.Find("Standard");
+        var snow = new Color(0.98f, 0.99f, 1f);
+        var m = new Material(shader) { name = "AtilanKar", color = snow };
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", snow);
+        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.2f);
+        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.2f);
+        m.EnableKeyword("_EMISSION");
+        m.SetColor("_EmissionColor", new Color(0.42f, 0.46f, 0.54f));
+        m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        return m;
+    }
+
     void Awake() => ball = GetComponent<SnowballController>();
 
     // ---------------- Yetkili taraf ----------------
@@ -152,11 +170,7 @@ public class SnowballThrower : MonoBehaviour
         p.visual.transform.localScale = Vector3.one * projectileSize;
         p.visual.transform.position = position;
         var r = p.visual.GetComponent<Renderer>();
-        if (!projectileMat)
-        {
-            var src = ball.visual ? ball.visual.GetComponent<Renderer>() : null;
-            projectileMat = src ? new Material(src.sharedMaterial) { color = Color.white } : null;
-        }
+        if (!projectileMat) projectileMat = MakeSnowMaterial();
         if (projectileMat) r.sharedMaterial = projectileMat;
         if (kind == KindHoming)
         {

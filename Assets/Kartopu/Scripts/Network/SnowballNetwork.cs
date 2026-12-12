@@ -39,6 +39,12 @@ public class SnowballNetwork : NetworkBehaviour
     // Köyde eriyip yok oldu mu? (sunucu yazar)
     readonly NetworkVariable<bool> consumed = new NetworkVariable<bool>(false);
 
+    // Host bu oyuncunun telefonunu doğrudan alıyor mu? (sunucu yazar; sahibi telefon butonlarını göndermez)
+    readonly NetworkVariable<bool> phoneDirect = new NetworkVariable<bool>(false);
+    public bool PhoneDirect => phoneDirect.Value;
+    string serverPhoneCode = "";   // sunucuda: bu oyuncunun telefon kodu
+    string reportedPhoneCode;      // sahibinde: sunucuya en son bildirilen kod
+
     public bool Ready => ready.Value;
     public bool PhoneOn => phoneOn.Value;
 
@@ -50,9 +56,51 @@ public class SnowballNetwork : NetworkBehaviour
 
     void Update()
     {
-        if (!IsSpawned || !IsOwner) return;
-        bool phone = PhoneLink.Instance && PhoneLink.Instance.PhoneConnected;
+        if (!IsSpawned) return;
+        if (IsServer) ServerDirectPhoneButtons();
+        if (!IsOwner) return;
+        var link = PhoneLink.Instance;
+        bool phone = link && link.PhoneConnected;
         if (phoneOn.Value != phone) phoneOn.Value = phone;
+
+        // İstemci: telefon kodumu host'a bildir; host aynı relay'den telefonumu doğrudan dinlesin.
+        if (!IsServer)
+        {
+            string code = link && link.ServerConnected ? link.Code : "";
+            if (code != reportedPhoneCode)
+            {
+                reportedPhoneCode = code;
+                ReportPhoneCodeRpc(code);
+            }
+        }
+    }
+
+    // ---------------- Telefon: host'a doğrudan (düşük gecikme) ----------------
+
+    [Rpc(SendTo.Server)]
+    void ReportPhoneCodeRpc(string code)
+    {
+        var link = PhoneLink.Instance;
+        if (!link || code == serverPhoneCode) return;
+        if (serverPhoneCode.Length > 0) link.Unwatch(serverPhoneCode);
+        serverPhoneCode = code ?? "";
+        if (serverPhoneCode.Length > 0) link.Watch(serverPhoneCode);
+    }
+
+    PhoneLink.RemotePhone DirectPhone()
+    {
+        var link = PhoneLink.Instance;
+        return serverPhoneCode.Length > 0 && link ? link.Remote(serverPhoneCode) : null;
+    }
+
+    void ServerDirectPhoneButtons()
+    {
+        var rp = DirectPhone();
+        if (rp == null) return;
+        bool active = rp.IsActive(0.6f);
+        if (phoneDirect.Value != active) phoneDirect.Value = active;
+        while (rp.pendingFire > 0) { rp.pendingFire--; if (active) ServerThrow(); }
+        while (rp.pendingBuff > 0) { rp.pendingBuff--; if (active) ServerUseBuff(); }
     }
 
     /// <summary>Bu yarışta köyde yıkılanlardan kazanılan puan.</summary>
@@ -120,6 +168,7 @@ public class SnowballNetwork : NetworkBehaviour
     public override void OnNetworkDespawn()
     {
         All.Remove(this);
+        if (IsServer && serverPhoneCode.Length > 0 && PhoneLink.Instance) PhoneLink.Instance.Unwatch(serverPhoneCode);
         slot.OnValueChanged -= OnSlotChanged;
         thrower.Thrown -= OnServerThrown;
         ball.Respawned -= OnServerRespawned;
@@ -145,7 +194,10 @@ public class SnowballNetwork : NetworkBehaviour
         {
             var race = RaceManager.Instance;
             bool canMove = race == null || race.InputAllowed;
-            Vector2 i = canMove ? input.Value : Vector2.zero;
+            // Host bu oyuncunun telefonunu doğrudan alıyorsa onu kullan (istemci turunu beklemez).
+            var rp = DirectPhone();
+            Vector2 raw = rp != null && rp.IsActive(0.6f) ? new Vector2(rp.steer, rp.throttle) : input.Value;
+            Vector2 i = canMove ? raw : Vector2.zero;
             // Bitirdiysem kontrol bende değil: top köye doğru dümdüz yuvarlanıp yıkar (GDD bowling finali).
             bool finished = race && race.State >= RaceState.Yaris && race.HasFinished(slot.Value);
             if (finished)
@@ -213,7 +265,9 @@ public class SnowballNetwork : NetworkBehaviour
     // ---------------- Kar atma ----------------
 
     [Rpc(SendTo.Server)]
-    public void RequestThrowRpc()
+    public void RequestThrowRpc() => ServerThrow();
+
+    void ServerThrow()
     {
         if (RaceManager.Instance && !RaceManager.Instance.InputAllowed) return; // geri sayımda atış yok
         if (RaceManager.Instance && RaceManager.Instance.HasFinished(slot.Value)) return; // bitirdiysem atış yok
@@ -246,7 +300,9 @@ public class SnowballNetwork : NetworkBehaviour
     // ---------------- Buff ----------------
 
     [Rpc(SendTo.Server)]
-    public void RequestUseBuffRpc()
+    public void RequestUseBuffRpc() => ServerUseBuff();
+
+    void ServerUseBuff()
     {
         var race = RaceManager.Instance;
         if (race && !race.InputAllowed) return;

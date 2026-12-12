@@ -71,8 +71,10 @@ public class SnowballKeyboardInput : MonoBehaviour
             steer = phone.Steer;
             throttle = phone.Throttle;
         }
-        if (phone != null && phone.FirePressed) fire = true;
-        if (phone != null && phone.BuffPressed) useBuff = true;
+        // Host telefonumu doğrudan alıyorsa butonları o işler; ben de gönderirsem iki kez atılır.
+        bool direct = online && net.PhoneDirect;
+        if (phone != null && phone.FirePressed && !direct) fire = true;
+        if (phone != null && phone.BuffPressed && !direct) useBuff = true;
 
         if (online)
         {

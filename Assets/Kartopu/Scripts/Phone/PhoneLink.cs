@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net.WebSockets;
@@ -47,6 +48,68 @@ public class PhoneLink : MonoBehaviour
     public bool FirePressed { get; private set; }
     /// <summary>Bu karede "Buff" butonuna basıldı mı?</summary>
     public bool BuffPressed { get; private set; }
+
+    /// <summary>Bağlı relay sunucusunun sürümü (3+: diğer oyuncuların telefonlarını izleyebilir).</summary>
+    public int ServerVersion { get; private set; }
+    public bool SupportsWatch => ServerConnected && ServerVersion >= 3;
+
+    // ---- Başka oyuncuların telefonları (host doğrudan izler: düşük gecikme) ----
+    public class RemotePhone
+    {
+        public float steer, throttle, lastTime = -100f;
+        public bool connected;
+        public int fireCount, buffCount, pendingFire, pendingBuff;
+        public bool haveCounts;
+        public bool IsActive(float timeout) => connected && Time.realtimeSinceStartup - lastTime < timeout;
+    }
+
+    readonly Dictionary<string, RemotePhone> remotes = new Dictionary<string, RemotePhone>();
+    readonly HashSet<string> watching = new HashSet<string>();
+
+    /// <summary>Bu kodun telefonunu izle (host: diğer oyuncunun telefonu doğrudan buraya da gelsin).</summary>
+    public void Watch(string code)
+    {
+        if (string.IsNullOrEmpty(code) || code == Code || watching.Contains(code)) return;
+        watching.Add(code);
+        if (SupportsWatch) Send("{\"type\":\"watch\",\"code\":\"" + code + "\"}");
+    }
+
+    public void Unwatch(string code)
+    {
+        if (string.IsNullOrEmpty(code) || !watching.Remove(code)) return;
+        remotes.Remove(code);
+        if (SupportsWatch) Send("{\"type\":\"unwatch\",\"code\":\"" + code + "\"}");
+    }
+
+    /// <summary>İzlenen telefonun durumu (veri yoksa null).</summary>
+    public RemotePhone Remote(string code)
+    {
+        RemotePhone r;
+        return !string.IsNullOrEmpty(code) && remotes.TryGetValue(code, out r) ? r : null;
+    }
+
+    bool sending;
+    readonly Queue<string> outbox = new Queue<string>();
+
+    async void Send(string text)
+    {
+        outbox.Enqueue(text);
+        if (sending) return;
+        sending = true;
+        try
+        {
+            while (outbox.Count > 0)
+            {
+                var ws = socket;
+                string msg = outbox.Dequeue();
+                if (ws == null || ws.State != WebSocketState.Open) { outbox.Clear(); break; }
+                var bytes = Encoding.UTF8.GetBytes(msg);
+                await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+            }
+        }
+        catch { outbox.Clear(); }
+        finally { sending = false; }
+    }
 
     // Arka planda başlatılan sunucu (editörde play'ler arası açık kalır, boşta kalırsa kendini kapatır).
     static Process serverProcess;
@@ -205,10 +268,22 @@ public class PhoneLink : MonoBehaviour
         catch { return; }
         if (m == null) return;
 
+        // Kod etiketli mesaj = izlediğimiz başka bir oyuncunun telefonu.
+        if (!string.IsNullOrEmpty(m.code) && m.type != "code")
+        {
+            HandleRemote(m);
+            return;
+        }
+
         switch (m.type)
         {
             case "code":
                 oldServer = m.version < 2;
+                ServerVersion = m.version;
+                remotes.Clear();
+                if (ServerVersion < 3 && IsLocalServer) RestartOldLocalServer();
+                if (ServerVersion >= 3)
+                    foreach (var w in watching) Send("{\"type\":\"watch\",\"code\":\"" + w + "\"}");
                 Code = m.code;
                 PublicUrl = m.url ?? "";
                 PhonePageUrl = m.phoneUrl ?? "";
@@ -233,6 +308,62 @@ public class PhoneLink : MonoBehaviour
                 haveCounts = true;
                 break;
         }
+    }
+
+    void HandleRemote(Msg m)
+    {
+        if (!watching.Contains(m.code)) return;
+        RemotePhone r;
+        if (!remotes.TryGetValue(m.code, out r)) remotes[m.code] = r = new RemotePhone();
+        if (m.type == "phone")
+        {
+            r.connected = m.connected;
+            if (!m.connected) { r.steer = r.throttle = 0f; r.haveCounts = false; }
+        }
+        else if (m.type == "input")
+        {
+            r.connected = true;
+            r.steer = Mathf.Clamp(m.s, -1f, 1f);
+            r.throttle = Mathf.Clamp(m.t, -1f, 1f);
+            r.lastTime = Time.realtimeSinceStartup;
+            if (r.haveCounts)
+            {
+                if (m.f != r.fireCount) r.pendingFire++;
+                if (m.b != r.buffCount) r.pendingBuff++;
+            }
+            r.fireCount = m.f;
+            r.buffCount = m.b;
+            r.haveCounts = true;
+        }
+    }
+
+    static bool restartedOld;
+
+    /// <summary>
+    /// Bu bilgisayarda eski sürüm kumanda sunucusu açık kalmış: kapatıp yenisini başlat
+    /// (yeni sürüm diğer oyuncuların telefonlarını host'a doğrudan iletir, gecikme düşer).
+    /// </summary>
+    void RestartOldLocalServer()
+    {
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
+        if (restartedOld) return;
+        restartedOld = true;
+        Debug.Log("[Kumanda] Eski sunucu sürümü (" + ServerVersion + ") kapatılıp yenisi başlatılıyor.");
+        int port = 8080;
+        try { port = new Uri(serverUrl).Port; } catch { }
+        string kill = "for /f \"tokens=5\" %a in ('netstat -ano ^| findstr :" + port +
+                      " ^| findstr LISTENING') do taskkill /PID %a /T /F";
+        try
+        {
+            var p = Process.Start(new ProcessStartInfo("cmd.exe", "/c " + kill)
+                { CreateNoWindow = true, UseShellExecute = false });
+            p?.WaitForExit(3000);
+        }
+        catch (Exception e) { Debug.LogWarning("[Kumanda] Eski sunucu kapatılamadı: " + e.Message); return; }
+        launchTried = false;
+        serverProcess = null;
+        Reconnect(); // bağlanamayınca yeni sunucuyu kendisi başlatır
+#endif
     }
 
     // ---------------- Yerel sunucuyu otomatik başlat ----------------

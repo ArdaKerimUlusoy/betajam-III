@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT) || 8080;
 const USE_TUNNEL = !process.argv.includes("--no-tunnel") && !process.env.PORT;
 
 let publicUrl = process.env.PUBLIC_URL || ""; // tünel açılınca dolar
-const VERSION = 2;
+const VERSION = 3; // 3: host diğer oyuncuların telefonlarını doğrudan izleyebilir (düşük gecikme)
 const IDLE_EXIT_MIN = 20; // hiç oyun bağlı değilse bu kadar dakika sonra kapan (oyun gerekince yine açar)
 
 // ---------------- HTTP: telefon sayfası ----------------
@@ -36,7 +36,7 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------------- WebSocket relay ----------------
-const rooms = new Map(); // code -> { game, phone }
+const rooms = new Map(); // code -> { game, phone, watchers:Set }
 const wss = new WebSocketServer({ server, path: "/ws" });
 
 function newCode() {
@@ -86,13 +86,34 @@ wss.on("connection", (ws, req) => {
 
   if (role === "game") {
     const code = newCode();
-    rooms.set(code, { game: ws, phone: null });
+    rooms.set(code, { game: ws, phone: null, watchers: new Set() });
     send(ws, codeMessage(code));
     log(`Oyun bağlandı → kod ${code}`);
+    ws.watching = new Set();
+
+    // Host, diğer oyuncuların telefonlarını izlemek ister: telefon verisi oyuncunun kendi bilgisayarını
+    // (tünel + Unity Relay turu) beklemeden doğrudan host'a da gelir → gecikme büyük ölçüde düşer.
+    ws.on("message", (data) => {
+      let m;
+      try { m = JSON.parse(data.toString()); } catch { return; }
+      if (m.type === "watch" && typeof m.code === "string") {
+        const target = rooms.get(m.code);
+        if (!target || m.code === code) return;
+        target.watchers.add(ws);
+        ws.watching.add(m.code);
+        send(ws, { type: "phone", code: m.code, connected: !!target.phone });
+        log(`Kod ${code} → kod ${m.code} telefonunu izliyor`);
+      } else if (m.type === "unwatch" && typeof m.code === "string") {
+        const target = rooms.get(m.code);
+        if (target) target.watchers.delete(ws);
+        ws.watching.delete(m.code);
+      }
+    });
 
     ws.on("close", () => {
       const room = rooms.get(code);
       if (room && room.phone) send(room.phone, { type: "gameLeft" }), room.phone.close();
+      for (const w of ws.watching) { const r = rooms.get(w); if (r) r.watchers.delete(ws); }
       rooms.delete(code);
       log(`Oyun ayrıldı (kod ${code})`);
     });
@@ -110,16 +131,24 @@ wss.on("connection", (ws, req) => {
     room.phone = ws;
     send(ws, { type: "ok", code });
     send(room.game, { type: "phone", connected: true });
+    for (const w of room.watchers) send(w, { type: "phone", code, connected: true });
     log(`Telefon bağlandı → kod ${code}`);
 
     ws.on("message", (data) => {
       // Telefonun girdisini olduğu gibi oyuna ilet.
-      if (room.game.readyState === room.game.OPEN) room.game.send(data.toString());
+      const text = data.toString();
+      if (room.game.readyState === room.game.OPEN) room.game.send(text);
+      // İzleyen host'a kodla birlikte ilet.
+      if (room.watchers.size) {
+        const tagged = text.startsWith("{") ? `{"code":"${code}",` + text.slice(1) : text;
+        for (const w of room.watchers) if (w.readyState === w.OPEN) w.send(tagged);
+      }
     });
     ws.on("close", () => {
       if (room.phone === ws) {
         room.phone = null;
         send(room.game, { type: "phone", connected: false });
+        for (const w of room.watchers) send(w, { type: "phone", code, connected: false });
         log(`Telefon ayrıldı (kod ${code})`);
       }
     });

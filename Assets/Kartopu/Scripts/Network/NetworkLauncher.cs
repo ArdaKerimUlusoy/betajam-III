@@ -55,6 +55,9 @@ public class NetworkLauncher : MonoBehaviour
     {
         nm = GetComponent<NetworkManager>();
         transport = GetComponent<UnityTransport>();
+        // Saniyede 60 ağ güncellemesi (varsayılan 30): istemciler topları daha az gecikmeyle görür.
+        // Herkes aynı kodu çalıştırdığı için ayar her makinede aynı olur.
+        if (nm && nm.NetworkConfig != null) nm.NetworkConfig.TickRate = 60;
         portText = port.ToString();
         localIps = FindLocalIPv4();
     }
