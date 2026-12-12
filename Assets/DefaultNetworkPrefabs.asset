@@ -55,7 +55,7 @@ MonoBehaviour:
     SourceHashToOverride: 0
     OverridingTargetPrefab: {fileID: 0}
   - Override: 0
-    Prefab: {fileID: 2121437273788122372, guid: 7d0e1883a9f012b42a6993c747b53fa7, type: 3}
+    Prefab: {fileID: 8080253221964991748, guid: 7d0e1883a9f012b42a6993c747b53fa7, type: 3}
     SourcePrefabToOverride: {fileID: 0}
     SourceHashToOverride: 0
     OverridingTargetPrefab: {fileID: 0}

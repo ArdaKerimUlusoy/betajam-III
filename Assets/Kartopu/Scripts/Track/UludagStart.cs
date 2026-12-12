@@ -213,11 +213,13 @@ public class UludagStart : MonoBehaviour
         sh.radius = 0.2f;
         sh.rotation = new Vector3(-90f, 0f, 0f);
         var vel = ps.velocityOverLifetime;
-        vel.enabled = true;
+        // Not: x/y/z eğrileri aynı modda olmalı (hepsi iki sabit arası) ve modül eğriler kurulduktan sonra açılmalı,
+        // yoksa Unity "Particle Velocity curves must all be in the same mode" hatası verir.
         vel.space = ParticleSystemSimulationSpace.World;
         vel.x = new ParticleSystem.MinMaxCurve(0.6f, 1.1f); // rüzgâr
         vel.y = new ParticleSystem.MinMaxCurve(0f, 0f);
         vel.z = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel.enabled = true;
         var sz = ps.sizeOverLifetime;
         sz.enabled = true;
         sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 2.2f));

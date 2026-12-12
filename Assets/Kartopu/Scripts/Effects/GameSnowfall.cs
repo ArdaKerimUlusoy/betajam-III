@@ -65,11 +65,13 @@ public class GameSnowfall : MonoBehaviour
         inh.curve = new ParticleSystem.MinMaxCurve(0.85f);
 
         var vel = ps.velocityOverLifetime;
-        vel.enabled = true;
+        // Not: x/y/z eğrileri aynı modda olmalı (hepsi iki sabit arası) ve modül eğriler kurulduktan sonra açılmalı,
+        // yoksa Unity "Particle Velocity curves must all be in the same mode" hatası verir.
         vel.space = ParticleSystemSimulationSpace.World;
         vel.x = new ParticleSystem.MinMaxCurve(0.2f, 0.9f);   // hafif rüzgâr
         vel.y = new ParticleSystem.MinMaxCurve(-2.4f, -1.4f);
         vel.z = new ParticleSystem.MinMaxCurve(-0.3f, 0.3f);
+        vel.enabled = true;
 
         var noise = ps.noise;
         noise.enabled = true;

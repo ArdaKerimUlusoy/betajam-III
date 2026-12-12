@@ -70,11 +70,13 @@ public static class BuffBoxLook
         sh.shapeType = ParticleSystemShapeType.Sphere;
         sh.radius = S * 0.65f;
         var vel = ps.velocityOverLifetime;
-        vel.enabled = true;
+        // Not: x/y/z eğrileri aynı modda olmalı (hepsi iki sabit arası) ve modül eğriler kurulduktan sonra açılmalı,
+        // yoksa Unity "Particle Velocity curves must all be in the same mode" hatası verir.
         vel.space = ParticleSystemSimulationSpace.World;
-        vel.x = new ParticleSystem.MinMaxCurve(0f);
+        vel.x = new ParticleSystem.MinMaxCurve(0f, 0f);
         vel.y = new ParticleSystem.MinMaxCurve(0.6f, 1.2f);
-        vel.z = new ParticleSystem.MinMaxCurve(0f);
+        vel.z = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel.enabled = true;
         var col = ps.colorOverLifetime;
         col.enabled = true;
         var g = new Gradient();

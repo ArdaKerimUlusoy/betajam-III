@@ -139,11 +139,13 @@ public class SnowStorm : MonoBehaviour
         inh.curve = new ParticleSystem.MinMaxCurve(0.9f);
 
         var vel = streaks.velocityOverLifetime;
-        vel.enabled = true;
+        // Not: x/y/z eğrileri aynı modda olmalı (hepsi iki sabit arası) ve modül eğriler kurulduktan sonra açılmalı,
+        // yoksa Unity "Particle Velocity curves must all be in the same mode" hatası verir.
         vel.space = ParticleSystemSimulationSpace.World;
-        vel.x = new ParticleSystem.MinMaxCurve(0f);
+        vel.x = new ParticleSystem.MinMaxCurve(0f, 0f);
         vel.y = new ParticleSystem.MinMaxCurve(-5f, -2.5f);
-        vel.z = new ParticleSystem.MinMaxCurve(0f);
+        vel.z = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel.enabled = true;
 
         var noise = streaks.noise;
         noise.enabled = true;
