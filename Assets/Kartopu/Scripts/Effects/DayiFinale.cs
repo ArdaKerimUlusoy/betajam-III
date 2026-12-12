@@ -101,6 +101,10 @@ public class DayiFinale : MonoBehaviour
         // Dayı artık modelin kendi 2B çizimi (Noel Dayı dokusu). Eski 3B el yapımı karakter kapalı:
         // Decorate(body);
 
+        // Sis uzaktaki Dayı'nın renklerini soluklaştırıyordu: sinematik boyunca kapat
+        fogWas = RenderSettings.fog;
+        RenderSettings.fog = false;
+
         BuildCamera();
         BuildOverlay();
         SoundBank.Play(SoundBank.Sfx.Avalanche, null, 0.7f, 0.55f);
@@ -135,6 +139,10 @@ public class DayiFinale : MonoBehaviour
             snow = new Material(dayiMat);
             if (doku && snow.HasProperty("_BaseMap") && !snow.GetTexture("_BaseMap")) snow.SetTexture("_BaseMap", doku);
             if (snow.HasProperty("_Cull")) snow.SetFloat("_Cull", 0f);
+            // Gece sahnesinde pozlama + bloom ışıksız (unlit) renkleri beyaza patlatıyordu: biraz kıs.
+            var tint = new Color(0.66f, 0.66f, 0.66f, 1f);
+            if (snow.HasProperty("_BaseColor")) snow.SetColor("_BaseColor", tint);
+            snow.color = tint;
         }
         else snow = doku ? Make(Color.white, 0f, doku) : Make(new Color(0.96f, 0.98f, 1f), 0.35f);
         var gold = Make(new Color(0.85f, 0.62f, 0.18f), 0.55f);
@@ -530,7 +538,7 @@ public class DayiFinale : MonoBehaviour
         o.effectColor = KisUI.Navy;
         o.effectDistance = new Vector2(4f, -4f);
 
-        skipHint = KisUI.Label(root, "Atla", "Boşluk: atla", 22, KisUI.A(Color.white, 0.7f), TextAnchor.MiddleRight);
+        skipHint = KisUI.Label(root, "Atla", "Enter: atla", 22, KisUI.A(Color.white, 0.7f), TextAnchor.MiddleRight);
         KisUI.Place(skipHint.rectTransform, KisUI.BottomRight, 40f, 30f, 400f, 34f);
 
         var fg = new GameObject("Flas", typeof(RectTransform));
@@ -562,7 +570,7 @@ public class DayiFinale : MonoBehaviour
     {
         if (!cam) { Finish(); return; }
         t += Time.deltaTime;
-        if (SkipPressed() && t > 0.4f) { Finish(); return; }
+        if (SkipPressed() && t > 1f) { Finish(); return; }
 
         // Sinema bantları
         float bars = Smooth(Mathf.Clamp01(t / 0.6f)) * (1f - Smooth(Mathf.Clamp01((t - (Duration - 0.5f)) / 0.5f)));
@@ -673,15 +681,18 @@ public class DayiFinale : MonoBehaviour
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
         var ms = Mouse.current;
-        return (kb != null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame)) ||
-               (ms != null && ms.leftButton.wasPressedThisFrame);
+        // Sadece Enter: Boşluk kar atma tuşu, oyuncular basıp sinematiği yanlışlıkla geçiyordu.
+        return kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame);
 #else
-        return Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetMouseButtonDown(0);
+        return Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
 #endif
     }
 
+    bool fogWas;
+
     void Finish()
     {
+        RenderSettings.fog = fogWas;
         if (Instance == this) Instance = null;
         if (mainCam && mainWasEnabled) mainCam.enabled = true;
         var done = onDone;

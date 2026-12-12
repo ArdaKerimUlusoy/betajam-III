@@ -255,7 +255,7 @@ public partial class GameUI : MonoBehaviour
     void OnRaceStateChanged(RaceState from, RaceState to)
     {
         // Köy yıkımından sonra: Kardan Dayı sinematiği, ardından liderlik tablosu
-        if (to == RaceState.Bitti && from == RaceState.Yaris) DayiFinale.Play();
+        if (to == RaceState.Bitti && from != RaceState.Lobi) DayiFinale.Play();
         if (to == RaceState.GeriSayim)
         {
             // Yarış başı kamera turu

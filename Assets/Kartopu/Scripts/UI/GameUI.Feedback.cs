@@ -133,7 +133,10 @@ public partial class GameUI
         comboText.rectTransform.anchoredPosition = new Vector2(-60f, 40f);
         var co = comboText.gameObject.AddComponent<Outline>();
         co.effectColor = KisUI.Navy;
-        co.effectDistance = new Vector2(4f, -4f);
+        co.effectDistance = new Vector2(5f, -5f);
+        var co2 = comboText.gameObject.AddComponent<Shadow>();   // kalın gölge: her zeminde okunsun
+        co2.effectColor = KisUI.A(Color.black, 0.55f);
+        co2.effectDistance = new Vector2(8f, -9f);
         comboSub = KisUI.Label(hudRoot, "KomboAlt", "", 30, Color.white, TextAnchor.MiddleRight);
         comboSub.rectTransform.anchorMin = comboSub.rectTransform.anchorMax = new Vector2(1f, 0.5f);
         comboSub.rectTransform.pivot = new Vector2(1f, 0.5f);
@@ -230,12 +233,13 @@ public partial class GameUI
         }
     }
 
+    // Kombo renkleri: karlı/kırmızı sahnede kaybolmayan parlak neon tonlar; 20+ gökkuşağı gibi akar.
     static Color ComboColor(int combo)
     {
-        if (combo >= 20) return KisUI.Hex("FF5959");
-        if (combo >= 12) return KisUI.Hex("FF9A3C");
-        if (combo >= 6) return KisUI.Gold;
-        return Color.white;
+        if (combo >= 20) return Color.HSVToRGB(Mathf.Repeat(Time.time * 1.6f, 1f), 0.8f, 1f);
+        if (combo >= 12) return KisUI.Hex("FF4FE0");   // pembe-mor neon
+        if (combo >= 6) return KisUI.Hex("B6FF3B");    // limon yeşili
+        return KisUI.Hex("4FF3FF");                    // buz mavisi
     }
 
     void UpdateVillageFeedback()

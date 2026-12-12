@@ -319,6 +319,8 @@ public class SnowballNetwork : NetworkBehaviour
                 float yaw = TrackPath.Instance ? TrackPath.Instance.YawAt(transform.position, ref pathHint) : ball.Heading;
                 ball.SetAutopilot(true, yaw);
                 i = new Vector2(0f, -finishBrake);
+                // Köyün sonuna geldi: dur (yoksa köyün ötesindeki duvarın / dağın içine giriyordu)
+                if (DayiFinale.PastVillageEnd(transform.position)) { i = new Vector2(0f, -1f); ball.Nudge(0.85f); }
             }
             else if (ball.Autopilot) ball.SetAutopilot(false, 0f);
             ball.SetInput(i.x, i.y);
@@ -393,6 +395,8 @@ public class SnowballNetwork : NetworkBehaviour
             float yaw = TrackPath.Instance ? TrackPath.Instance.YawAt(transform.position, ref pathHint) : ball.Heading;
             ball.SetAutopilot(true, yaw);
             i = new Vector2(0f, -finishBrake);
+            // Köyün sonuna geldi: dur (yoksa köyün ötesindeki duvarın / dağın içine giriyordu)
+            if (DayiFinale.PastVillageEnd(transform.position)) { i = new Vector2(0f, -1f); ball.Nudge(0.85f); }
         }
         else if (ball.Autopilot) ball.SetAutopilot(false, 0f);
         ball.SetInput(i.x, i.y);
