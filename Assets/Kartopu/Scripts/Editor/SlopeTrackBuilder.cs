@@ -79,6 +79,7 @@ public static partial class PrototypeSceneBuilder
 
         // ---------- Bitiş ----------
         var finish = Stripe("BitisCizgisi", FinishZ, HeightAt(heights, FinishZ), mats.line, TrackWidth);
+        finish.AddComponent<FinishLine>().halfWidth = TrackWidth * 0.5f; // geçişi RaceManager kontrol eder
         var bannerMat = MakeMaterial(FindLitShader(), new Color(0.9f, 0.3f, 0.3f), 0.2f);
         SaveAsset(bannerMat, Folder + "/Bitis.mat");
         float fy = HeightAt(heights, FinishZ);

@@ -18,6 +18,9 @@ public class SnowballNetwork : NetworkBehaviour
     [Tooltip("Top rengine oyuncu renginin ne kadar karışacağı (0 = bembeyaz).")]
     [Range(0f, 1f)] public float tint = 0.35f;
 
+    [Tooltip("Bitiş çizgisini geçince uygulanan fren (0-1). Top biraz ilerleyip yumuşakça durur.")]
+    [Range(0f, 1f)] public float finishBrake = 0.35f;
+
     readonly NetworkVariable<Vector2> input = new NetworkVariable<Vector2>(
         default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
     readonly NetworkVariable<float> size = new NetworkVariable<float>(1f);
@@ -96,8 +99,12 @@ public class SnowballNetwork : NetworkBehaviour
 
         if (IsServer)
         {
-            bool canMove = RaceManager.Instance == null || RaceManager.Instance.InputAllowed;
+            var race = RaceManager.Instance;
+            bool canMove = race == null || race.InputAllowed;
             Vector2 i = canMove ? input.Value : Vector2.zero;
+            // Bitirdiysem kontrol bende değil: düz git, yavaşça fren yap ve dur.
+            if (race && race.State >= RaceState.Yaris && race.HasFinished(slot.Value))
+                i = new Vector2(0f, -finishBrake);
             ball.SetInput(i.x, i.y);
 
             size.Value = ball.CurrentSize;
@@ -147,6 +154,7 @@ public class SnowballNetwork : NetworkBehaviour
     public void RequestThrowRpc()
     {
         if (RaceManager.Instance && !RaceManager.Instance.InputAllowed) return; // geri sayımda atış yok
+        if (RaceManager.Instance && RaceManager.Instance.HasFinished(slot.Value)) return; // bitirdiysem atış yok
         thrower.TryThrow();
     }
 

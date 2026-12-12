@@ -271,8 +271,14 @@ public class NetworkLauncher : MonoBehaviour
         GUILayout.EndArea();
     }
 
-    static string StateName(RaceState s) =>
-        s == RaceState.Lobi ? "Lobi" : s == RaceState.GeriSayim ? "Geri sayım" : "Yarış";
+    static string StateName(RaceState s) => s switch
+    {
+        RaceState.Lobi => "Lobi",
+        RaceState.GeriSayim => "Geri sayım",
+        RaceState.Yaris => "Yarış",
+        RaceState.Bitti => "Bitti (sonuçlar)",
+        _ => s.ToString(),
+    };
 
     static string[] FindLocalIPv4()
     {
