@@ -108,18 +108,27 @@ public partial class GameUI
         dim.raycastTarget = true;
 
         // Nasıl oynanır
-        howToPanel = ModalPanel("NasilOynanir", "Nasıl Oynanır", 980f, 700f);
+        howToPanel = ModalPanel("NasilOynanir", "Nasıl Oynanır", 1180f, 860f);
         var body = KisUI.Paragraph(howToPanel, "Metin",
             "<b>Amaç:</b> Yokuştan aşağı yuvarlan, kar toplayıp büyü, bitişten sonra köyü yık. " +
             "Puan = varış sırası + topun boyu + köyde yıktıkların.\n\n" +
-            "<b>Telefonla:</b> lobide QR'ı okut. Telefonu sağa-sola eğ → dön, öne eğ → hızlan. " +
-            "ATEŞ: kar at, BUFF: elindeki buff'ı kullan.\n\n" +
+            "<b>Telefonla:</b> lobide QR'ı okut. Sağa-sola eğ → dön, öne eğ → hızlan. " +
+            "KAR AT: kar topu fırlat, BUFF: elindeki buff'ı kullan.\n" +
             "<b>Klavyeyle:</b> W/S gaz-fren, A/D dön, Space kar at, Q buff, R lobide sıfırla.\n\n" +
+            "<b>Yutma:</b> Çok büyüksen küçük rakibe çarpıp onu yutarsın, karını emersin. " +
+            "Yutulursan telefonu salla (ya da KAR AT'a art arda bas) ve kurtul!\n" +
+            "<b>Tüneller:</b> Alçak tünele büyük top sığmaz; büyüyünce üst yoldan gitmek zorundasın.\n" +
+            "<b>Buz duvarları:</b> Büyük top kırıp geçer, küçük top seker; aradaki boşluklardan dolan.\n\n" +
             "<b>İpuçları:</b> Kar yığınları seni hızla büyütür. Kar atmak topunu biraz küçültür. " +
             "Engellere çarpınca küçülür ve yavaşlarsın; büyükken küçük engelleri ezip geçersin. " +
             "Buz kaygandır, çamur küçültür.",
-            30, KisUI.Navy);
-        KisUI.Place(body.rectTransform, KisUI.TopLeft, 60f, 130f, 860f, 460f);
+            28, KisUI.Navy);
+        // Metin ne kadar uzarsa uzasın kutudan taşmasın: sığana kadar küçülür
+        body.resizeTextForBestFit = true;
+        body.resizeTextMinSize = 16;
+        body.resizeTextMaxSize = 28;
+        body.verticalOverflow = VerticalWrapMode.Truncate;
+        KisUI.Place(body.rectTransform, KisUI.TopLeft, 60f, 125f, 1060f, 690f);
 
         // Ayarlar
         settingsPanel = ModalPanel("Ayarlar", "Ayarlar", 980f, 760f);
