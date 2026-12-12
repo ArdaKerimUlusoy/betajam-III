@@ -98,7 +98,8 @@ public class DayiFinale : MonoBehaviour
         legRestRot = leg.rotation;
         legLength = Mathf.Max(1f, knee.y - GetBounds(leg).min.y);
         legAxis = Vector3.Cross(-up, face).normalized; // bu eksende +açı ayağı öne/yukarı kaldırır
-        Decorate(body);   // Noel Baba kıyafetli Dayı karakteri (FBX gövde/bacak gizlenir, taht kalır)
+        // Dayı artık modelin kendi 2B çizimi (Noel Dayı dokusu). Eski 3B el yapımı karakter kapalı:
+        // Decorate(body);
 
         BuildCamera();
         BuildOverlay();
@@ -125,17 +126,27 @@ public class DayiFinale : MonoBehaviour
             }
             return m;
         }
+        // Noel Dayı 2B çizim: ışıktan etkilenmeyen (unlit) malzeme, kağıttan kesilmiş gibi düz görünür.
+        var dayiMat = Resources.Load<Material>("Final/DayiMat");
         var doku = Resources.Load<Texture2D>("Final/DayiDoku");
-        var snow = doku ? Make(Color.white, 0.2f, doku) : Make(new Color(0.96f, 0.98f, 1f), 0.35f);
+        Material snow;
+        if (dayiMat)
+        {
+            snow = new Material(dayiMat);
+            if (doku && snow.HasProperty("_BaseMap") && !snow.GetTexture("_BaseMap")) snow.SetTexture("_BaseMap", doku);
+            if (snow.HasProperty("_Cull")) snow.SetFloat("_Cull", 0f);
+        }
+        else snow = doku ? Make(Color.white, 0f, doku) : Make(new Color(0.96f, 0.98f, 1f), 0.35f);
         var gold = Make(new Color(0.85f, 0.62f, 0.18f), 0.55f);
         var red = Make(new Color(0.78f, 0.1f, 0.14f), 0.45f);
         foreach (var r in model.GetComponentsInChildren<Renderer>(true))
         {
+            bool dayi = !r.name.Contains("Taht") && !r.name.Contains("Sus");
             var mat = r.name.Contains("Sus") ? red : r.name.Contains("Taht") ? gold : snow;
             var arr = new Material[Mathf.Max(1, r.sharedMaterials.Length)];
             for (int i = 0; i < arr.Length; i++) arr[i] = mat;
             r.sharedMaterials = arr;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
+            r.shadowCastingMode = dayi ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.TwoSided;
         }
     }
 
@@ -430,6 +441,24 @@ public class DayiFinale : MonoBehaviour
         float far = 0f;
         foreach (var it in v.items) if (it.t) far = Mathf.Max(far, Vector3.Dot(it.t.position - center, fwd));
         return center + fwd * far;
+    }
+
+    // ---------------- Köyün sonu ----------------
+    static VillageField endFor;
+    static Vector3 endPoint, endDir;
+
+    /// <summary>Top köyün sonuna geldi mi? (her şeyi yıkıp en sona varınca sinematik hemen başlasın)</summary>
+    public static bool PastVillageEnd(Vector3 p)
+    {
+        var v = VillageField.Instance;
+        if (!v || v.items == null || v.items.Length == 0) return false;
+        if (endFor != v)
+        {
+            endFor = v;
+            endDir = RaceForward();
+            endPoint = VillageFar(endDir, out _);
+        }
+        return Vector3.Dot(p - endPoint, endDir) > -3f;
     }
 
     static float GroundY(Vector3 p, float fallback)

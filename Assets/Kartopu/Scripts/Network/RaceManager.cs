@@ -265,7 +265,9 @@ public class RaceManager : NetworkBehaviour
             // Bitirdi: köyde yuvarlanıyor. Durunca ya da süre dolunca "tamam".
             finishers++;
             double since = Now - finishedAt[p.Slot];
-            if (p.Ball.Consumed || (since > 2.0 && p.Ball.Speed < 1f) || since > Mathf.Max(villageRunSeconds, villageRunMaxSeconds)) settled++;
+            // Köyün sonuna vardıysa da tamam: her şeyi yıkıp en sona gelince sinematik beklemeden başlar.
+            if (p.Ball.Consumed || (since > 2.0 && p.Ball.Speed < 1f) || since > Mathf.Max(villageRunSeconds, villageRunMaxSeconds)
+                || DayiFinale.PastVillageEnd(p.transform.position)) settled++;
         }
 
         bool everyoneDone = racers > 0 && settled >= racers;

@@ -208,7 +208,7 @@ public class SnowballController : MonoBehaviour
     float steer, throttle;             // yumuşatılmış
     Vector3 groundNormal = Vector3.up;
     Vector3 spawnPosition;
-    float airTime;
+    float airTime, stuckTime;
     float spawnHeading;
     float wobbleSeed;
     readonly HashSet<SnowPile> piles = new HashSet<SnowPile>();
@@ -295,7 +295,14 @@ public class SnowballController : MonoBehaviour
         if (!fell && airTime > 3f && Velocity.y < -12f) fell = true;
         if (!fell && path && rb.position.y < path.LowestY - 25f) fell = true;
         if (!fell && rb.position.y < -500f) fell = true;
-        if (fell) airTime = 0f;
+        // Takıldı: pistin dışına düşüp bir yere oturdu (zemin sayılmayan arazi, uçurum dibi, duvar arkası)
+        // ve kontrol tutmuyor → biraz bekleyip son checkpoint'e dön. Telefonla sağ-sol yapınca sadece kamera
+        // dönüyordu çünkü top "yerde" sayılmadığı için hiç sürülemiyordu.
+        bool stuckOff = !IsGrounded && Velocity.magnitude < 2.5f;
+        bool outside = path && path.IsOutside(rb.position, ref pathHint, 2.5f);
+        stuckTime = stuckOff || outside ? stuckTime + dt : 0f;
+        if (!fell && !autopilot && stuckTime > (outside ? 1.2f : 1.8f)) fell = true;
+        if (fell) { airTime = 0f; stuckTime = 0f; }
         if (fell)
         {
             // Tahminde (eski sunucu yetkili mod) düşüşe sunucu karar verir, ışınlamayı uzlaştırma yakalar.
@@ -392,6 +399,9 @@ public class SnowballController : MonoBehaviour
 
         float prevSize = CurrentSize;
         CurrentSize = Mathf.Lerp(CurrentSize, TargetSize, 1f - Mathf.Exp(-sizeLerpSpeed * dt));
+        // Ölçek boyla hep aynı olsun: ağdan gelen eski bir ölçek kalırsa top zemini "göremiyor",
+        // büyümüyor ve sürülemiyordu (host dışındaki oyuncuda boy 1.20'de takılı kalıyordu).
+        if (Mathf.Abs(transform.localScale.x - CurrentSize) > 0.001f) ApplyScale();
         if (!Mathf.Approximately(prevSize, CurrentSize))
         {
             ApplyScale();
@@ -756,6 +766,14 @@ public class SnowballController : MonoBehaviour
         // Kendi collider'ı başlangıçta örtüştüğü için SphereCast onu yok sayar.
         if (Physics.SphereCast(rb.position, r * 0.9f, Vector3.down, out RaycastHit hit,
                 r * 0.1f + 0.15f, groundMask, QueryTriggerInteraction.Ignore))
+        {
+            normal = hit.normal;
+            return true;
+        }
+        // Yedek: top zemine biraz gömülmüşse küre taraması zemini başta örtüştüğü için görmez.
+        // Merkezden aşağı ışın gönder (kendi collider'ının içinden başladığı için onu saymaz).
+        if (Physics.Raycast(rb.position, Vector3.down, out hit, r + 0.3f, groundMask, QueryTriggerInteraction.Ignore)
+            && !hit.collider.GetComponentInParent<SnowballController>())
         {
             normal = hit.normal;
             return true;

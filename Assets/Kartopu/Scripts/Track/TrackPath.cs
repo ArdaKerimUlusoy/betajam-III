@@ -127,6 +127,16 @@ public class TrackPath : MonoBehaviour
         return below > fallDepth || (outside && below > 6f);
     }
 
+    /// <summary>Pistin dışına (yandan) düşmüş mü? Pist kenarından margin kadar ötede ve pistin altında.</summary>
+    public bool IsOutside(Vector3 p, ref int hint, float margin)
+    {
+        if (points.Length == 0) return false;
+        int i = Nearest(p, ref hint);
+        float below = points[i].y - p.y;
+        float lat = Mathf.Abs(Vector3.Dot(p - points[i], rights[i]));
+        return lat > widths[i] * 0.5f + margin && below > 2f;
+    }
+
     public TrackSurface SurfaceAt(Vector3 p, ref int hint)
     {
         if (zones.Length == 0 || points.Length < 2) return TrackSurface.Kar;
