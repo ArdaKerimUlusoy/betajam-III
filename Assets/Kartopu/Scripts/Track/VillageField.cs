@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Köy yıkımı (GDD bowling finali): bitişten sonraki düz alanda yüzlerce küçük yapı.
+/// Top içinden geçtikçe yapılar havaya savrulur. Büyük ve hızlı top daha geniş bir yol açar, daha çok yıkar.
+/// - Çarpışma kutusu yok: yakınlık kontrolüyle her makinede yerel yıkılır (ağ trafiği yok, yüzlerce obje ucuz).
+/// - Puan ve yavaşlama sadece yetkili tarafta (sunucu / çevrimdışı) uygulanır.
+/// Kurulum menüsü (Parkur Pisti Kur) doldurur.
+/// </summary>
+public class VillageField : MonoBehaviour
+{
+    public static VillageField Instance { get; private set; }
+
+    [Serializable]
+    public struct Item
+    {
+        public Transform t;
+        public float radius;  // yatay yarıçap (m)
+        public float height;  // yükseklik (m)
+        public int points;    // yıkım puanı
+        public float mass;    // yavaşlatma ağırlığı
+    }
+
+    public Item[] items = new Item[0];
+    public float cellSize = 4f;
+    [Tooltip("Yıkılan her yapının topu yavaşlatma katsayısı (kütle / top boyutu² ile çarpılır).")]
+    public float speedLossPerMass = 0.035f;
+    [Tooltip("Bu kadar saniye savrulup kaybolur.")]
+    public float flyLife = 1.8f;
+
+    bool[] broken;
+    Vector3[] basePos, baseScale, flyVel, spin;
+    Quaternion[] baseRot;
+    float[] flyAge;
+    readonly List<int> flying = new List<int>();
+    readonly Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>();
+    readonly Dictionary<SnowballController, Vector3> lastPos = new Dictionary<SnowballController, Vector3>();
+    readonly List<int> query = new List<int>();
+    Bounds area;
+    float maxItemRadius;
+    int burstsThisFrame, soundsThisFrame;
+
+    void OnEnable() => Instance = this;
+    void OnDisable() { if (Instance == this) Instance = null; }
+
+    void Awake()
+    {
+        int n = items.Length;
+        broken = new bool[n];
+        basePos = new Vector3[n]; baseScale = new Vector3[n]; flyVel = new Vector3[n]; spin = new Vector3[n];
+        baseRot = new Quaternion[n]; flyAge = new float[n];
+        bool first = true;
+        for (int i = 0; i < n; i++)
+        {
+            var t = items[i].t;
+            if (!t) { broken[i] = true; continue; }
+            basePos[i] = t.position; baseRot[i] = t.rotation; baseScale[i] = t.localScale;
+            maxItemRadius = Mathf.Max(maxItemRadius, items[i].radius);
+            long key = Key(basePos[i]);
+            if (!grid.TryGetValue(key, out var list)) grid[key] = list = new List<int>();
+            list.Add(i);
+            if (first) { area = new Bounds(basePos[i], Vector3.one); first = false; }
+            else area.Encapsulate(basePos[i]);
+        }
+        area.Expand(new Vector3(12f, 30f, 12f));
+    }
+
+    long Key(Vector3 p) => Key(Mathf.FloorToInt(p.x / cellSize), Mathf.FloorToInt(p.z / cellSize));
+    static long Key(int x, int z) => ((long)x << 32) ^ (uint)z;
+
+    /// <summary>Yeni yarış: her şey yerine (her makinede ayrı çağrılır).</summary>
+    public void ResetAll()
+    {
+        if (broken == null) return;
+        for (int i = 0; i < items.Length; i++)
+        {
+            var t = items[i].t;
+            if (!t) continue;
+            broken[i] = false;
+            t.SetPositionAndRotation(basePos[i], baseRot[i]);
+            t.localScale = baseScale[i];
+            t.gameObject.SetActive(true);
+        }
+        flying.Clear();
+        lastPos.Clear();
+    }
+
+    void Update()
+    {
+        if (broken == null) return;
+        float dt = Time.deltaTime;
+        burstsThisFrame = soundsThisFrame = 0;
+
+        foreach (var ball in SnowballController.All)
+        {
+            if (!ball) continue;
+            Vector3 p = ball.transform.position;
+            Vector3 vel = lastPos.TryGetValue(ball, out var lp) && dt > 0f ? (p - lp) / dt : Vector3.zero;
+            if (vel.sqrMagnitude > 60f * 60f) vel = Vector3.zero; // ışınlanma
+            lastPos[ball] = p;
+            if (!area.Contains(p)) continue;
+            CheckBall(ball, p, vel);
+        }
+        AnimateFlying(dt);
+    }
+
+    void CheckBall(SnowballController ball, Vector3 p, Vector3 vel)
+    {
+        float r = ball.Radius;
+        float reach = r + maxItemRadius;
+        int x0 = Mathf.FloorToInt((p.x - reach) / cellSize), x1 = Mathf.FloorToInt((p.x + reach) / cellSize);
+        int z0 = Mathf.FloorToInt((p.z - reach) / cellSize), z1 = Mathf.FloorToInt((p.z + reach) / cellSize);
+        for (int x = x0; x <= x1; x++)
+            for (int z = z0; z <= z1; z++)
+            {
+                if (!grid.TryGetValue(Key(x, z), out var list)) continue;
+                foreach (int i in list)
+                {
+                    if (broken[i]) continue;
+                    Vector3 d = basePos[i] - p;
+                    float horiz = new Vector2(d.x, d.z).magnitude;
+                    if (horiz > r + items[i].radius * 0.85f) continue;
+                    if (p.y - r > basePos[i].y + items[i].height) continue; // üstünden uçtu
+                    Smash(i, ball, p, vel);
+                }
+            }
+    }
+
+    void Smash(int i, SnowballController ball, Vector3 ballPos, Vector3 vel)
+    {
+        broken[i] = true;
+        var t = items[i].t;
+        Vector3 away = basePos[i] - ballPos; away.y = 0f;
+        away = away.sqrMagnitude > 0.001f ? away.normalized : UnityEngine.Random.insideUnitSphere;
+        float power = Mathf.Lerp(0.7f, 1.6f, Mathf.InverseLerp(0.5f, 3f, ball.CurrentSize));
+        flyVel[i] = vel * UnityEngine.Random.Range(0.6f, 1.1f) + away * UnityEngine.Random.Range(2f, 6f) * power
+                    + Vector3.up * UnityEngine.Random.Range(4f, 9f) * power;
+        spin[i] = UnityEngine.Random.insideUnitSphere * 540f;
+        flyAge[i] = 0f;
+        flying.Add(i);
+
+        if (burstsThisFrame++ < 4) SnowFX.Burst(basePos[i] + Vector3.up * items[i].height * 0.5f, items[i].radius, 14);
+        if (soundsThisFrame++ < 2)
+            SoundBank.Play(SoundBank.Sfx.Break, basePos[i], 0.45f, UnityEngine.Random.Range(0.9f, 1.4f) / Mathf.Max(0.6f, items[i].radius));
+        if (SnowballCamera.Main && SnowballCamera.Main.target == ball) SnowballCamera.Main.AddShake(0.04f + items[i].mass * 0.02f);
+
+        // Yetkili taraf: puan + yavaşlama
+        if (!ball.IsRemote)
+        {
+            var net = ball.GetComponent<SnowballNetwork>();
+            if (net) net.ServerAddVillagePoints(items[i].points);
+            else OfflinePoints += items[i].points;
+            float size = Mathf.Max(0.4f, ball.CurrentSize);
+            ball.Nudge(Mathf.Clamp01(1f - speedLossPerMass * items[i].mass / (size * size)));
+        }
+    }
+
+    /// <summary>Çevrimdışı testte toplanan puan.</summary>
+    public static int OfflinePoints;
+
+    void AnimateFlying(float dt)
+    {
+        for (int k = flying.Count - 1; k >= 0; k--)
+        {
+            int i = flying[k];
+            var t = items[i].t;
+            if (!t) { flying.RemoveAt(k); continue; }
+            flyAge[i] += dt;
+            flyVel[i] += Physics.gravity * dt;
+            t.position += flyVel[i] * dt;
+            t.rotation = Quaternion.Euler(spin[i] * dt) * t.rotation;
+            float fade = Mathf.InverseLerp(flyLife * 0.6f, flyLife, flyAge[i]);
+            t.localScale = baseScale[i] * (1f - fade);
+            if (flyAge[i] >= flyLife)
+            {
+                t.gameObject.SetActive(false);
+                flying.RemoveAt(k);
+            }
+        }
+    }
+}

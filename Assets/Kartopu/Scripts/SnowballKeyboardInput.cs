@@ -17,6 +17,7 @@ public class SnowballKeyboardInput : MonoBehaviour
     SnowballController ball;
     SnowballNetwork net;   // online prefab'da var, çevrimdışı sahnede yok
     SnowballThrower thrower;
+    SnowballBuffs buffs;
 
     void Awake()
     {
@@ -24,6 +25,10 @@ public class SnowballKeyboardInput : MonoBehaviour
         net = GetComponent<SnowballNetwork>();
         thrower = GetComponent<SnowballThrower>();
         if (!thrower) thrower = gameObject.AddComponent<SnowballThrower>();
+        buffs = GetComponent<SnowballBuffs>();
+        if (!buffs) buffs = gameObject.AddComponent<SnowballBuffs>();
+        if (!GetComponent<SnowballFX>()) gameObject.AddComponent<SnowballFX>();
+        if (!GetComponent<SnowballCosmetics>()) gameObject.AddComponent<SnowballCosmetics>();
     }
 
     void Update()
@@ -31,7 +36,7 @@ public class SnowballKeyboardInput : MonoBehaviour
         bool online = net != null;
         if (online && (!net.IsSpawned || !net.IsOwner)) return; // sadece kendi topumu yönetirim
 
-        bool left, right, up, down, reset, grow, shrink, fire;
+        bool left, right, up, down, reset, grow, shrink, fire, useBuff;
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
         if (kb == null) return;
@@ -41,6 +46,7 @@ public class SnowballKeyboardInput : MonoBehaviour
         down = kb.sKey.isPressed || kb.downArrowKey.isPressed;
         reset = kb.rKey.wasPressedThisFrame;
         fire = kb.spaceKey.wasPressedThisFrame;
+        useBuff = kb.qKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame;
         grow = kb.gKey.wasPressedThisFrame;
         shrink = kb.hKey.wasPressedThisFrame;
 #else
@@ -50,6 +56,7 @@ public class SnowballKeyboardInput : MonoBehaviour
         down = Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow);
         reset = Input.GetKeyDown(KeyCode.R);
         fire = Input.GetKeyDown(KeyCode.Space);
+        useBuff = Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.E);
         grow = Input.GetKeyDown(KeyCode.G);
         shrink = Input.GetKeyDown(KeyCode.H);
 #endif
@@ -65,11 +72,13 @@ public class SnowballKeyboardInput : MonoBehaviour
             throttle = phone.Throttle;
         }
         if (phone != null && phone.FirePressed) fire = true;
+        if (phone != null && phone.BuffPressed) useBuff = true;
 
         if (online)
         {
             net.SubmitInput(steer, throttle);
             if (fire) net.RequestThrowRpc();
+            if (useBuff) net.RequestUseBuffRpc();
             if (!debugKeys) return;
             if (reset) net.RequestResetRpc();
             if (grow) net.RequestGrowRpc(0.15f);
@@ -79,6 +88,7 @@ public class SnowballKeyboardInput : MonoBehaviour
 
         ball.SetInput(steer, throttle);
         if (fire) thrower.TryThrow();
+        if (useBuff) buffs.Use();
         if (!debugKeys) return;
         if (reset) ball.ResetBall();
         if (grow) ball.Grow(0.15f);

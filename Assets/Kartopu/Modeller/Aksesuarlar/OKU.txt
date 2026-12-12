@@ -1,0 +1,4 @@
+Aksesuar eklemek:
+1) FBX'i bu klasöre koy (isim sırası = oyuncu sırası: 01_Tac.fbx → P1, 02_... → P2 ...).
+2) Kartopu modeliyle (Modeller/Kartopu/snowball.fbx) aynı Blender sahnesinde, topun üstünde modellenmiş olmalı.
+3) Unity menüsü: Kartopu > Aksesuarları Hazırla.

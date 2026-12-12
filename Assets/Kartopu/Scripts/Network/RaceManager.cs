@@ -7,21 +7,36 @@ using UnityEngine;
 
 public enum RaceState : byte { Lobi, GeriSayim, Yaris, Bitti }
 
-/// <summary>Bir oyuncunun yarış sonucu. time &lt; 0 = süre dolana kadar yetişemedi.</summary>
+/// <summary>
+/// Bir oyuncunun yarış sonucu. time &lt; 0 = süre dolana kadar yetişemedi.
+/// Puan (GDD): varış puanı (500/350/250/150) + boyut puanı (desimetre × 10 = cm) + köy yıkım puanı.
+/// </summary>
 public struct FinishEntry : INetworkSerializable, IEquatable<FinishEntry>
 {
     public int slot;
     public float time;
+    public int arrival;   // varış sırası (1'den), 0 = yetişemedi
+    public float size;    // bitişteki çap (m)
+    public int village;   // köy yıkım puanı
+    public int score;     // toplam (yarış bitince hesaplanır)
 
     public bool Finished => time >= 0f;
+    public int ArrivalPoints => RaceManager.ArrivalPoints(arrival);
+    public int SizePoints => Mathf.RoundToInt(size * 100f);
 
     public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
     {
         serializer.SerializeValue(ref slot);
         serializer.SerializeValue(ref time);
+        serializer.SerializeValue(ref arrival);
+        serializer.SerializeValue(ref size);
+        serializer.SerializeValue(ref village);
+        serializer.SerializeValue(ref score);
     }
 
-    public bool Equals(FinishEntry other) => slot == other.slot && time.Equals(other.time);
+    public bool Equals(FinishEntry o) =>
+        slot == o.slot && time.Equals(o.time) && arrival == o.arrival && size.Equals(o.size) &&
+        village == o.village && score == o.score;
 }
 
 /// <summary>
@@ -37,6 +52,8 @@ public class RaceManager : NetworkBehaviour
     public int countdownSeconds = 3;
     [Tooltip("İlk oyuncu bitirdikten sonra diğerlerine kalan süre (GDD: 30 sn).")]
     public float finishWindowSeconds = 30f;
+    [Tooltip("Bitişten sonra köyde yuvarlanmak için en fazla süre (sn). Top durunca daha erken biter.")]
+    public float villageRunSeconds = 15f;
 
     readonly NetworkVariable<RaceState> state = new NetworkVariable<RaceState>(RaceState.Lobi);
     readonly NetworkVariable<int> countdown = new NetworkVariable<int>(0);
@@ -83,10 +100,22 @@ public class RaceManager : NetworkBehaviour
     double Now => NetworkManager ? NetworkManager.ServerTime.Time : 0;
 
     readonly HashSet<int> finishedSlots = new HashSet<int>();
+    readonly Dictionary<int, double> finishedAt = new Dictionary<int, double>();
+
+    /// <summary>GDD varış puanı: 1. 500, 2. 350, 3. 250, 4+ ve yetişemeyen 150.</summary>
+    /// <summary>Geri sayımda ekrandaki sayı.</summary>
+    public int Countdown => countdown.Value;
+    /// <summary>İlk oyuncu bitirdiyse diğerlerine kalan süre (sn); yoksa -1.</summary>
+    public float FinishTimeLeft => finishDeadline.Value < 0 ? -1f : Mathf.Max(0f, (float)(finishDeadline.Value - Now));
+    /// <summary>"BAŞLA!" yazısı gösterilsin mi?</summary>
+    public bool ShowGo => state.Value == RaceState.Yaris && Time.time < goTextUntil;
+
+    public static int ArrivalPoints(int arrival) =>
+        arrival == 1 ? 500 : arrival == 2 ? 350 : arrival == 3 ? 250 : 150;
     float goTextUntil;
     int shownLocalRank;
     float localFinishTextUntil;
-    GUIStyle bigStyle, midStyle, smallStyle, rowStyle, boxTitleStyle;
+    GUIStyle bigStyle, midStyle, smallStyle, rowStyle, boxTitleStyle, smallLeftStyle;
 
     void Awake()
     {
@@ -103,15 +132,32 @@ public class RaceManager : NetworkBehaviour
     public override void OnNetworkSpawn()
     {
         state.OnValueChanged += OnStateChanged;
+        countdown.OnValueChanged += OnCountdownChanged;
         FinishLine.EnsureInScene();
         if (!GetComponent<RaceSpectator>()) gameObject.AddComponent<RaceSpectator>(); // bitirince diğerlerini izle
     }
 
-    public override void OnNetworkDespawn() => state.OnValueChanged -= OnStateChanged;
+    public override void OnNetworkDespawn()
+    {
+        state.OnValueChanged -= OnStateChanged;
+        countdown.OnValueChanged -= OnCountdownChanged;
+    }
+
+    void OnCountdownChanged(int previous, int current)
+    {
+        if (current > 0 && state.Value == RaceState.GeriSayim) SoundBank.Play(SoundBank.Sfx.Beep, null, 0.8f);
+    }
 
     void OnStateChanged(RaceState previous, RaceState current)
     {
+        if (current == RaceState.Yaris) SoundBank.Play(SoundBank.Sfx.BeepHigh, null, 0.9f);
+        if (current == RaceState.Bitti) SoundBank.Play(SoundBank.Sfx.Fanfare, null, 0.8f);
         if (current == RaceState.Yaris) goTextUntil = Time.time + 1.2f;
+        if (current == RaceState.GeriSayim)
+        {
+            SnowGroove.ClearAll();                         // eski oluklar silinsin
+            if (VillageField.Instance) VillageField.Instance.ResetAll(); // köy yeniden kurulsun (her makinede)
+        }
         if (current == RaceState.GeriSayim || current == RaceState.Lobi)
         {
             shownLocalRank = 0;
@@ -167,6 +213,7 @@ public class RaceManager : NetworkBehaviour
     {
         results.Clear();
         finishedSlots.Clear();
+        finishedAt.Clear();
         finishDeadline.Value = -1;
         raceEndElapsed.Value = 0f;
     }
@@ -190,43 +237,77 @@ public class RaceManager : NetworkBehaviour
     {
         var line = FinishLine.Instance;
         float t = (float)(Now - raceStartTime.Value);
-        int racers = 0, done = 0;
+        int racers = 0, settled = 0, finishers = 0;
 
-        if (line)
+        foreach (var p in SnowballNetwork.All)
         {
-            foreach (var p in SnowballNetwork.All)
-            {
-                if (p.Slot < 0) continue;
-                racers++;
-                if (finishedSlots.Contains(p.Slot)) { done++; continue; }
-                if (!line.HasCrossed(p.transform.position)) continue;
+            if (p.Slot < 0) continue;
+            racers++;
 
+            if (!finishedSlots.Contains(p.Slot))
+            {
+                if (!line || !line.HasCrossed(p.transform.position)) continue;
                 finishedSlots.Add(p.Slot);
-                results.Add(new FinishEntry { slot = p.Slot, time = t });
-                done++;
+                finishedAt[p.Slot] = Now;
+                results.Add(new FinishEntry
+                {
+                    slot = p.Slot, time = t, arrival = finishedSlots.Count, size = p.Ball.CurrentSize
+                });
                 if (finishDeadline.Value < 0) finishDeadline.Value = Now + finishWindowSeconds;
             }
+
+            // Bitirdi: köyde yuvarlanıyor. Durunca ya da süre dolunca "tamam".
+            finishers++;
+            double since = Now - finishedAt[p.Slot];
+            if ((since > 2.0 && p.Ball.Speed < 1f) || since > villageRunSeconds) settled++;
         }
 
-        bool everyoneDone = racers > 0 && done >= racers;
-        bool timeUp = finishDeadline.Value >= 0 && Now >= finishDeadline.Value;
+        bool everyoneDone = racers > 0 && settled >= racers;
+        bool timeUp = finishDeadline.Value >= 0 && Now >= finishDeadline.Value &&
+                      (settled >= finishers || Now >= finishDeadline.Value + villageRunSeconds);
         if (everyoneDone || timeUp) ServerEndRace(t);
     }
 
     void ServerEndRace(float elapsed)
     {
-        // Yetişemeyenler: bitişe en yakın olan önde.
+        // Bitirenler + yetişemeyenler (bitişe en yakın olan önde).
+        var entries = new List<FinishEntry>();
+        for (int i = 0; i < results.Count; i++) entries.Add(results[i]);
+
         var line = FinishLine.Instance;
         var rest = new List<SnowballNetwork>();
         foreach (var p in SnowballNetwork.All)
             if (p.Slot >= 0 && !finishedSlots.Contains(p.Slot)) rest.Add(p);
         if (line)
             rest.Sort((a, b) => line.Progress(b.transform.position).CompareTo(line.Progress(a.transform.position)));
-        foreach (var p in rest) results.Add(new FinishEntry { slot = p.Slot, time = -1f });
+        foreach (var p in rest)
+            entries.Add(new FinishEntry { slot = p.Slot, time = -1f, arrival = 0, size = p.Ball.CurrentSize });
+
+        // Puanla ve toplam puana göre sırala.
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            var player = FindPlayer(e.slot);
+            e.village = player ? player.VillagePoints : 0;
+            e.score = e.ArrivalPoints + e.SizePoints + e.village;
+            entries[i] = e;
+        }
+        entries.Sort((a, b) => b.score != a.score ? b.score.CompareTo(a.score)
+                                                  : (a.arrival == 0 ? 99 : a.arrival).CompareTo(b.arrival == 0 ? 99 : b.arrival));
+
+        results.Clear();
+        foreach (var e in entries) results.Add(e);
 
         raceEndElapsed.Value = elapsed;
         finishDeadline.Value = -1;
         state.Value = RaceState.Bitti;
+    }
+
+    static SnowballNetwork FindPlayer(int slot)
+    {
+        foreach (var p in SnowballNetwork.All)
+            if (p.Slot == slot) return p;
+        return null;
     }
 
     // ---------------- Ekran ----------------
@@ -238,7 +319,7 @@ public class RaceManager : NetworkBehaviour
         return -1;
     }
 
-    static string FormatTime(float seconds)
+    public static string FormatTime(float seconds)
     {
         int m = (int)(seconds / 60f);
         float s = seconds - m * 60;
@@ -253,14 +334,16 @@ public class RaceManager : NetworkBehaviour
         midStyle = new GUIStyle(GUI.skin.label) { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
         midStyle.normal.textColor = Color.white;
         smallStyle = new GUIStyle(GUI.skin.label) { fontSize = 20, alignment = TextAnchor.MiddleCenter };
-        rowStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold };
+        rowStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold };
+        smallLeftStyle = new GUIStyle(GUI.skin.label) { fontSize = 17, fontStyle = FontStyle.Bold };
+        smallLeftStyle.normal.textColor = new Color(0.8f, 0.85f, 0.95f);
         boxTitleStyle = new GUIStyle(GUI.skin.label) { fontSize = 36, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
         boxTitleStyle.normal.textColor = Color.white;
     }
 
     void OnGUI()
     {
-        if (!IsSpawned) return;
+        if (!IsSpawned || GameUI.Active) return;
         EnsureStyles();
 
         var center = new Rect(0, Screen.height * 0.5f - 100, Screen.width, 200);
@@ -309,6 +392,7 @@ public class RaceManager : NetworkBehaviour
             if (shownLocalRank != rank)
             {
                 shownLocalRank = rank;
+                SoundBank.Play(SoundBank.Sfx.Fanfare, null, 0.7f, rank == 1 ? 1.1f : 0.9f);
                 localFinishTextUntil = Time.time + 3f;
             }
             if (Time.time < localFinishTextUntil)
@@ -326,32 +410,48 @@ public class RaceManager : NetworkBehaviour
     void DrawResults()
     {
         int rows = Mathf.Max(1, results.Count);
-        float w = 440f, h = 120f + rows * 42f;
+        float w = 820f, h = 170f + rows * 44f;
         var r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
         GUI.Box(r, GUIContent.none);
         GUI.Box(r, GUIContent.none); // iki kat: daha koyu arka plan
 
         GUI.Label(new Rect(r.x, r.y + 10, w, 44), "SONUÇLAR", boxTitleStyle);
 
+        // Sütunlar: sıra, oyuncu, varış, boyut, köy, toplam
+        float[] cx = { 24, 110, 200, 420, 560, 680 };
+        var head = new Color(0.8f, 0.85f, 0.95f);
+        rowStyle.normal.textColor = head;
+        string[] titles = { "Sıra", "Oyuncu", "Varış", "Boyut", "Köy", "TOPLAM" };
+        for (int c = 0; c < titles.Length; c++)
+            GUI.Label(new Rect(r.x + cx[c], r.y + 62, 220, 30), titles[c], smallLeftStyle);
+
         int me = LocalSlot();
-        float y = r.y + 64;
+        float y = r.y + 96;
         for (int i = 0; i < results.Count; i++)
         {
             var e = results[i];
-            Color c = e.slot >= 0 && e.slot < PlayerSlots.Colors.Length ? PlayerSlots.Colors[e.slot] : Color.white;
-            rowStyle.normal.textColor = c;
-
+            Color pc = e.slot >= 0 && e.slot < PlayerSlots.Colors.Length ? PlayerSlots.Colors[e.slot] : Color.white;
             string marker = e.slot == me ? "► " : "   ";
-            string rankText = e.Finished ? (i + 1) + "." : "—";
-            string timeText = e.Finished ? FormatTime(e.time) : "Yetişemedi";
-            GUI.Label(new Rect(r.x + 24, y, 120, 36), marker + rankText, rowStyle);
-            GUI.Label(new Rect(r.x + 130, y, 120, 36), "P" + (e.slot + 1), rowStyle);
-            rowStyle.normal.textColor = e.Finished ? Color.white : new Color(0.75f, 0.75f, 0.75f);
-            GUI.Label(new Rect(r.x + 250, y, 180, 36), timeText, rowStyle);
-            y += 42f;
+
+            rowStyle.normal.textColor = i == 0 ? new Color(1f, 0.85f, 0.3f) : Color.white;
+            GUI.Label(new Rect(r.x + cx[0], y, 90, 36), marker + (i + 1) + ".", rowStyle);
+            rowStyle.normal.textColor = pc;
+            GUI.Label(new Rect(r.x + cx[1], y, 90, 36), "P" + (e.slot + 1), rowStyle);
+
+            rowStyle.normal.textColor = e.Finished ? Color.white : new Color(0.7f, 0.7f, 0.7f);
+            string arrival = e.Finished ? $"{e.arrival}. {FormatTime(e.time)} +{e.ArrivalPoints}" : $"Yetişemedi +{e.ArrivalPoints}";
+            GUI.Label(new Rect(r.x + cx[2], y, 220, 36), arrival, rowStyle);
+            rowStyle.normal.textColor = Color.white;
+            GUI.Label(new Rect(r.x + cx[3], y, 140, 36), $"{e.size:0.00}m +{e.SizePoints}", rowStyle);
+            GUI.Label(new Rect(r.x + cx[4], y, 120, 36), "+" + e.village, rowStyle);
+            rowStyle.normal.textColor = new Color(1f, 0.85f, 0.3f);
+            GUI.Label(new Rect(r.x + cx[5], y, 140, 36), e.score.ToString(), rowStyle);
+            y += 44f;
         }
 
+        GUI.Label(new Rect(r.x, r.yMax - 66, w, 26),
+            "Varış: 500/350/250/150  •  Boyut: desimetre × 10  •  Köy: kardan adam 20, çit 10, kulübe 50", smallStyle);
         string footer = IsServer ? "Sol üstten 'Yeniden Başlat' ile yeni yarış" : "Host'un yeni yarışı başlatması bekleniyor";
-        GUI.Label(new Rect(r.x, r.yMax - 40, w, 30), footer, smallStyle);
+        GUI.Label(new Rect(r.x, r.yMax - 38, w, 30), footer, smallStyle);
     }
 }

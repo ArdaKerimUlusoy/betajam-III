@@ -1,0 +1,185 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+/// <summary>Ana menü + "Nasıl Oynanır" ve "Ayarlar" pencereleri.</summary>
+public partial class GameUI
+{
+    InputField codeField, ipField;
+    Text menuStatus, ipInfo, fullscreenText;
+    Button hostButton, joinButton;
+    RectTransform howToPanel, settingsPanel;
+
+    void BuildMenu()
+    {
+        Backdrop(menuRoot, "UI/MenuArka", KisUI.Ice);
+        var flakes = KisUI.Node(menuRoot, "KarTaneleri");
+        KisUI.Stretch(flakes);
+        flakes.gameObject.AddComponent<UIFlakes>().count = 46;
+
+        var t = KisUI.Label(menuRoot, "Baslik", "KARTOPU", 150, KisUI.Navy, TextAnchor.UpperLeft);
+        KisUI.Place(t.rectTransform, KisUI.TopLeft, 150f, 70f, 900f, 170f);
+        KisUI.Drop(t, KisUI.A(Color.white, 0.6f), 0f, -5f);
+        var t2 = KisUI.Label(menuRoot, "Baslik2", "YARIŞI", 104, KisUI.Berry, TextAnchor.UpperLeft);
+        KisUI.Place(t2.rectTransform, KisUI.TopLeft, 156f, 218f, 700f, 120f);
+        KisUI.Drop(t2, KisUI.A(Color.white, 0.6f), 0f, -4f);
+        var tag = KisUI.Label(menuRoot, "Slogan", "Yuvarlan, büyü, kar at — sonunda köyü yık!", 32, KisUI.Hex("3F5582"), TextAnchor.UpperLeft, false);
+        KisUI.Place(tag.rectTransform, KisUI.TopLeft, 156f, 345f, 760f, 44f);
+
+        hostButton = KisUI.Button(menuRoot, "OdaKur", "+  Oda Kur", 36, KisUI.Berry, KisUI.BerryDark, Color.white, OnHostClicked);
+        KisUI.Place((RectTransform)hostButton.transform, KisUI.TopLeft, 150f, 425f, 560f, 88f);
+
+        codeField = KisUI.Input(menuRoot, "OdaKodu", "ODA KODU", 34, 10);
+        KisUI.Place((RectTransform)codeField.transform, KisUI.TopLeft, 150f, 533f, 316f, 88f);
+        codeField.onValidateInput += (text, index, ch) => char.IsLetterOrDigit(ch) ? char.ToUpperInvariant(ch) : '\0';
+        var outline = codeField.gameObject.AddComponent<Outline>();
+        outline.effectColor = KisUI.IceShadow;
+        outline.effectDistance = new Vector2(3f, -3f);
+
+        joinButton = KisUI.Button(menuRoot, "Katil", "Katıl", 36, KisUI.Navy, KisUI.Hex("121C35"), Color.white, OnJoinClicked);
+        KisUI.Place((RectTransform)joinButton.transform, KisUI.TopLeft, 480f, 533f, 230f, 88f);
+
+        var how = KisUI.Button(menuRoot, "NasilOynanir", "Nasıl Oynanır", 28, KisUI.Snow, KisUI.IceShadow, KisUI.Navy,
+                               () => OpenModal(howToPanel), 36f);
+        KisUI.Place((RectTransform)how.transform, KisUI.TopLeft, 150f, 643f, 273f, 72f);
+        var set = KisUI.Button(menuRoot, "Ayarlar", "Ayarlar", 28, KisUI.Snow, KisUI.IceShadow, KisUI.Navy,
+                               () => OpenModal(settingsPanel), 36f);
+        KisUI.Place((RectTransform)set.transform, KisUI.TopLeft, 437f, 643f, 273f, 72f);
+
+        menuStatus = KisUI.Paragraph(menuRoot, "Durum", "", 24, KisUI.BerryDark);
+        KisUI.Place(menuStatus.rectTransform, KisUI.TopLeft, 156f, 740f, 640f, 90f);
+
+        var chip = KisUI.Panel(menuRoot, "TelefonIpucu", KisUI.Snow, 28f);
+        KisUI.Place(chip.rectTransform, KisUI.BottomLeft, 470f, 44f, 660f, 56f);
+        KisUI.Lip(chip, KisUI.Hex("C9D8EE"), 4f);
+        var chipText = KisUI.Label(chip.transform, "Yazi", "Telefonun kumandan: lobide ekrandaki QR'ı okut", 22, KisUI.Navy, TextAnchor.MiddleCenter);
+        KisUI.Stretch(chipText.rectTransform).offsetMin = new Vector2(0f, 2f);
+
+        var jam = KisUI.Label(menuRoot, "Jam", "Betajam III", 20, KisUI.Muted, TextAnchor.LowerRight);
+        KisUI.Place(jam.rectTransform, KisUI.BottomRight, 40f, 30f, 300f, 30f);
+    }
+
+    void UpdateMenu()
+    {
+        bool busy = launcher && launcher.Busy;
+        hostButton.interactable = !busy;
+        joinButton.interactable = !busy && codeField.text.Trim().Length > 0;
+        menuStatus.text = launcher ? launcher.Status : "";
+        if (settingsPanel.gameObject.activeSelf && launcher)
+            ipInfo.text = "Bu bilgisayarın IP'si: " + (launcher.LocalIp.Length > 0 ? launcher.LocalIp : "bulunamadı") +
+                          "   •   port " + launcher.PortText;
+        if (fullscreenText) fullscreenText.text = Screen.fullScreen ? "Pencereye geç" : "Tam ekran";
+    }
+
+    void OnHostClicked()
+    {
+        if (launcher) launcher.CreateCodeSession();
+    }
+
+    void OnJoinClicked()
+    {
+        string code = codeField.text.Trim();
+        if (launcher && code.Length > 0) launcher.JoinCodeSession(code);
+    }
+
+    // ---------------- Pencereler ----------------
+
+    void BuildModals()
+    {
+        var dim = modalRoot.gameObject.AddComponent<Image>();
+        dim.color = KisUI.A(KisUI.Navy, 0.45f);
+        dim.raycastTarget = true;
+
+        // Nasıl oynanır
+        howToPanel = ModalPanel("NasilOynanir", "Nasıl Oynanır", 980f, 700f);
+        var body = KisUI.Paragraph(howToPanel, "Metin",
+            "<b>Amaç:</b> Yokuştan aşağı yuvarlan, kar toplayıp büyü, bitişten sonra köyü yık. " +
+            "Puan = varış sırası + topun boyu + köyde yıktıkların.\n\n" +
+            "<b>Telefonla:</b> lobide QR'ı okut. Telefonu sağa-sola eğ → dön, öne eğ → hızlan. " +
+            "ATEŞ: kar at, BUFF: elindeki buff'ı kullan.\n\n" +
+            "<b>Klavyeyle:</b> W/S gaz-fren, A/D dön, Space kar at, Q buff, R lobide sıfırla.\n\n" +
+            "<b>İpuçları:</b> Kar yığınları seni hızla büyütür. Kar atmak topunu biraz küçültür. " +
+            "Engellere çarpınca küçülür ve yavaşlarsın; büyükken küçük engelleri ezip geçersin. " +
+            "Buz kaygandır, çamur küçültür.",
+            30, KisUI.Navy);
+        KisUI.Place(body.rectTransform, KisUI.TopLeft, 60f, 130f, 860f, 460f);
+
+        // Ayarlar
+        settingsPanel = ModalPanel("Ayarlar", "Ayarlar", 980f, 760f);
+        float y = 140f;
+        SettingRow(settingsPanel, "Ses efektleri", y, SoundBank.MasterVolume, v =>
+        {
+            SoundBank.MasterVolume = v;
+            PlayerPrefs.SetFloat("kartopu_ses", v);
+        });
+        y += 90f;
+        SettingRow(settingsPanel, "Müzik", y, MusicPlayer.Volume, v => MusicPlayer.Volume = v);
+        y += 100f;
+        var fs = KisUI.Button(settingsPanel, "TamEkran", "Tam ekran", 28, KisUI.Snow, KisUI.IceShadow, KisUI.Navy,
+                              () => Screen.fullScreen = !Screen.fullScreen, 34f);
+        KisUI.Place((RectTransform)fs.transform, KisUI.TopLeft, 60f, y, 300f, 68f);
+        fullscreenText = KisUI.ButtonText(fs);
+
+        y += 120f;
+        var ipTitle = KisUI.Label(settingsPanel, "IPBaslik", "Aynı ağda IP ile oyna (yedek yol)", 30, KisUI.Navy, TextAnchor.MiddleLeft);
+        KisUI.Place(ipTitle.rectTransform, KisUI.TopLeft, 60f, y, 860f, 44f);
+        y += 58f;
+        ipField = KisUI.Input(settingsPanel, "IP", "Host'un IP adresi", 28, 40);
+        KisUI.Place((RectTransform)ipField.transform, KisUI.TopLeft, 60f, y, 380f, 72f);
+        ipField.text = launcher ? launcher.address : "127.0.0.1";
+        var ipJoin = KisUI.Button(settingsPanel, "IPKatil", "IP ile katıl", 28, KisUI.Navy, KisUI.Hex("121C35"), Color.white, () =>
+        {
+            if (!launcher) return;
+            CloseModals();
+            launcher.StartClient(ipField.text);
+        }, 36f);
+        KisUI.Place((RectTransform)ipJoin.transform, KisUI.TopLeft, 456f, y, 220f, 72f);
+        var ipHost = KisUI.Button(settingsPanel, "IPHost", "Host ol", 28, KisUI.Pine, KisUI.Hex("1F4A36"), Color.white, () =>
+        {
+            if (!launcher) return;
+            CloseModals();
+            launcher.StartHost();
+        }, 36f);
+        KisUI.Place((RectTransform)ipHost.transform, KisUI.TopLeft, 692f, y, 228f, 72f);
+        y += 92f;
+        ipInfo = KisUI.Label(settingsPanel, "IPBilgi", "", 22, KisUI.Muted, TextAnchor.MiddleLeft, false);
+        KisUI.Place(ipInfo.rectTransform, KisUI.TopLeft, 60f, y, 860f, 34f);
+
+        float saved = PlayerPrefs.GetFloat("kartopu_ses", -1f);
+        if (saved >= 0f) SoundBank.MasterVolume = saved;
+        howToPanel.gameObject.SetActive(false);
+        settingsPanel.gameObject.SetActive(false);
+    }
+
+    RectTransform ModalPanel(string name, string title, float w, float h)
+    {
+        var p = KisUI.Panel(modalRoot, name, KisUI.Snow, 44f);
+        p.raycastTarget = true;
+        KisUI.Place(p.rectTransform, KisUI.Center, 0f, 0f, w, h);
+        KisUI.Lip(p, KisUI.IceShadow, 10f);
+        var t = KisUI.Label(p.transform, "Baslik", title, 64, KisUI.Navy, TextAnchor.MiddleLeft);
+        KisUI.Place(t.rectTransform, KisUI.TopLeft, 60f, 30f, 700f, 80f);
+        var close = KisUI.Button(p.transform, "Kapat", "×", 46, KisUI.Ice, KisUI.IceShadow, KisUI.Navy, CloseModals, 36f);
+        KisUI.Place((RectTransform)close.transform, KisUI.TopRight, 36f, 36f, 72f, 72f);
+        return p.rectTransform;
+    }
+
+    void SettingRow(RectTransform parent, string label, float y, float value, UnityEngine.Events.UnityAction<float> onChange)
+    {
+        var l = KisUI.Label(parent, label, label, 30, KisUI.Navy, TextAnchor.MiddleLeft);
+        KisUI.Place(l.rectTransform, KisUI.TopLeft, 60f, y, 300f, 60f);
+        var s = KisUI.Slider(parent, label + "_Ayar", value, onChange);
+        KisUI.Place((RectTransform)s.transform, KisUI.TopLeft, 360f, y + 8f, 560f, 44f);
+    }
+
+    void OpenModal(RectTransform panel)
+    {
+        modalRoot.gameObject.SetActive(true);
+        howToPanel.gameObject.SetActive(panel == howToPanel);
+        settingsPanel.gameObject.SetActive(panel == settingsPanel);
+    }
+
+    void CloseModals()
+    {
+        if (modalRoot) modalRoot.gameObject.SetActive(false);
+    }
+}

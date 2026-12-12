@@ -1,0 +1,3 @@
+Bu klasördeki 3B modeller ve palet dokuları Kenney'e (www.kenney.nl) aittir ve CC0 (kamu malı) lisanslıdır.
+Kaynak: github.com/KenneyNL Starter Kit depoları (City Builder, Racing, Basic Scene / Mini Arena, 3D Platformer).
+GLB'den FBX'e dönüştürüldü. Krediler bölümünde "Kenney" yazmak güzel bir jest olur (zorunlu değil).

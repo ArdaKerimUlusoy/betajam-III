@@ -31,6 +31,26 @@ public class NetworkLauncher : MonoBehaviour
     bool busy;
     GUIStyle titleStyle, textStyle, buttonStyle, fieldStyle, codeStyle;
 
+    // ---------------- Arayüz (GameUI) için ----------------
+    public string Status => status;
+    public bool Busy => busy;
+    /// <summary>Kodla kurulan/katılınan odanın kodu (IP ile bağlantıda boş).</summary>
+    public string SessionCode => session != null ? session.Code : "";
+    public string LocalIp => localIps != null && localIps.Length > 0 ? localIps[0] : "";
+    public string PortText { get => portText; set => portText = value; }
+
+    public void JoinCodeSession(string code)
+    {
+        joinCodeInput = code ?? "";
+        JoinCodeSession();
+    }
+
+    public void StartClient(string ip)
+    {
+        address = string.IsNullOrWhiteSpace(ip) ? address : ip.Trim();
+        StartClient();
+    }
+
     void Awake()
     {
         nm = GetComponent<NetworkManager>();
@@ -128,7 +148,7 @@ public class NetworkLauncher : MonoBehaviour
         busy = false;
     }
 
-    async void Leave()
+    public async void Leave()
     {
         if (session != null)
         {
@@ -181,6 +201,7 @@ public class NetworkLauncher : MonoBehaviour
 
     void OnGUI()
     {
+        if (GameUI.Active) return; // yeni kış arayüzü açık
         if (titleStyle == null)
         {
             titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };

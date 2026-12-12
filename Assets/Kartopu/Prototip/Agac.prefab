@@ -78,10 +78,13 @@ MonoBehaviour:
   type: 2
   crushable: 0
   crushFrom: 1
+  crushSpeed: 0
   crushSpeedKeep: 0.9
   shrink: 0.25
   speedKeep: 0.08
   slowDuration: 1.2
+  scorePoints: 0
+  debrisOnBreak: 0
 --- !u!114 &7319097962313364477
 MonoBehaviour:
   m_ObjectHideFlags: 0

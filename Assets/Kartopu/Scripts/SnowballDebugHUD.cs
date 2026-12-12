@@ -29,6 +29,7 @@ public class SnowballDebugHUD : MonoBehaviour
     void OnGUI()
     {
         if (!ball) return;
+        if (GameUI.Active && !GameUI.ShowDebug) return; // F1: test bilgileri
         if (net != null && (!net.IsSpawned || !net.IsOwner)) return; // online: sadece kendi topumun göstergesi
         if (big == null)
         {
@@ -68,7 +69,7 @@ public class SnowballDebugHUD : MonoBehaviour
         GUI.Label(new Rect(x, y + 112, w, 24), throwText, small);
 
         GUI.Label(new Rect(20, Screen.height - 34, 700, 24),
-            "W/S: gaz/fren   A/D: dön   Space: kar at   R: sıfırla   G/H: büyüt/küçült (test)", small);
+            "W/S: gaz/fren   A/D: dön   Space: kar at   Q: buff   R: sıfırla   G/H: büyüt/küçült (test)", small);
     }
 
     static void Fill(Rect r, Color c)

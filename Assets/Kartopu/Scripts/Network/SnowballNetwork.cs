@@ -16,10 +16,10 @@ public class SnowballNetwork : NetworkBehaviour
     public static readonly List<SnowballNetwork> All = new List<SnowballNetwork>();
 
     [Tooltip("Top rengine oyuncu renginin ne kadar karışacağı (0 = bembeyaz).")]
-    [Range(0f, 1f)] public float tint = 0.35f;
+    [Range(0f, 1f)] public float tint = 0.2f;
 
-    [Tooltip("Bitiş çizgisini geçince uygulanan fren (0-1). Top biraz ilerleyip yumuşakça durur.")]
-    [Range(0f, 1f)] public float finishBrake = 0.35f;
+    [Tooltip("Bitiş çizgisini geçince uygulanan fren (0-1). 0 = köye dalıp kendiliğinden durur (GDD köy finali).")]
+    [Range(0f, 1f)] public float finishBrake = 0f;
 
     readonly NetworkVariable<Vector2> input = new NetworkVariable<Vector2>(
         default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
@@ -27,16 +27,46 @@ public class SnowballNetwork : NetworkBehaviour
     readonly NetworkVariable<float> heading = new NetworkVariable<float>();
     readonly NetworkVariable<float> speed = new NetworkVariable<float>();
     readonly NetworkVariable<int> slot = new NetworkVariable<int>(-1);
+    readonly NetworkVariable<int> villagePoints = new NetworkVariable<int>(0);
+    readonly NetworkVariable<byte> heldBuff = new NetworkVariable<byte>(0);
+    readonly NetworkVariable<byte> buffEffects = new NetworkVariable<byte>(0);
+    // Lobi kartı için: oyuncu "Hazırım" dedi mi, telefonu bağlı mı? (sahibi yazar)
+    readonly NetworkVariable<bool> ready = new NetworkVariable<bool>(
+        false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+    readonly NetworkVariable<bool> phoneOn = new NetworkVariable<bool>(
+        false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+    public bool Ready => ready.Value;
+    public bool PhoneOn => phoneOn.Value;
+
+    /// <summary>Sahip tarafında: lobide hazır işareti.</summary>
+    public void SetReady(bool value)
+    {
+        if (IsOwner && IsSpawned && ready.Value != value) ready.Value = value;
+    }
+
+    void Update()
+    {
+        if (!IsSpawned || !IsOwner) return;
+        bool phone = PhoneLink.Instance && PhoneLink.Instance.PhoneConnected;
+        if (phoneOn.Value != phone) phoneOn.Value = phone;
+    }
+
+    /// <summary>Bu yarışta köyde yıkılanlardan kazanılan puan.</summary>
+    public int VillagePoints => villagePoints.Value;
 
     public int Slot => slot.Value;
     public SnowballController Ball => ball;
 
     SnowballController ball;
     SnowballThrower thrower;
+    SnowballBuffs buffs;
+    SnowballCosmetics cosmetics;
     NetworkTransform netTransform;
     Rigidbody rb;
     Renderer visualRenderer;
-    GUIStyle labelStyle;
+    GUIStyle labelStyle, villageStyle;
+    int pathHint;
 
     void Awake()
     {
@@ -45,7 +75,12 @@ public class SnowballNetwork : NetworkBehaviour
         rb = GetComponent<Rigidbody>();
         thrower = GetComponent<SnowballThrower>();
         if (!thrower) thrower = gameObject.AddComponent<SnowballThrower>();
-        if (ball.visual) visualRenderer = ball.visual.GetComponent<Renderer>();
+        buffs = GetComponent<SnowballBuffs>();
+        if (!buffs) buffs = gameObject.AddComponent<SnowballBuffs>();
+        if (!GetComponent<SnowballFX>()) gameObject.AddComponent<SnowballFX>();
+        cosmetics = GetComponent<SnowballCosmetics>();
+        if (!cosmetics) cosmetics = gameObject.AddComponent<SnowballCosmetics>();
+        if (ball.visual) visualRenderer = ball.visual.GetComponentInChildren<Renderer>();
     }
 
     public override void OnNetworkSpawn()
@@ -57,6 +92,9 @@ public class SnowballNetwork : NetworkBehaviour
             thrower.Thrown += OnServerThrown;
             ball.Respawned += OnServerRespawned;
             thrower.Ended += OnServerThrowEnded;
+            buffs.MineDropped += OnServerMineDropped;
+            buffs.MineRemoved += OnServerMineRemoved;
+            buffs.AvalancheLaunched += OnServerAvalanche;
             slot.Value = PlayerSlots.GetSlot(OwnerClientId);
             ball.SetSpawnPoint(transform.position, transform.eulerAngles.y);
         }
@@ -83,6 +121,9 @@ public class SnowballNetwork : NetworkBehaviour
         thrower.Thrown -= OnServerThrown;
         ball.Respawned -= OnServerRespawned;
         thrower.Ended -= OnServerThrowEnded;
+        buffs.MineDropped -= OnServerMineDropped;
+        buffs.MineRemoved -= OnServerMineRemoved;
+        buffs.AvalancheLaunched -= OnServerAvalanche;
     }
 
     /// <summary>Sahip tarafında: girdiyi sunucuya gönder.</summary>
@@ -102,26 +143,42 @@ public class SnowballNetwork : NetworkBehaviour
             var race = RaceManager.Instance;
             bool canMove = race == null || race.InputAllowed;
             Vector2 i = canMove ? input.Value : Vector2.zero;
-            // Bitirdiysem kontrol bende değil: düz git, yavaşça fren yap ve dur.
-            if (race && race.State >= RaceState.Yaris && race.HasFinished(slot.Value))
+            // Bitirdiysem kontrol bende değil: top köye doğru dümdüz yuvarlanıp yıkar (GDD bowling finali).
+            bool finished = race && race.State >= RaceState.Yaris && race.HasFinished(slot.Value);
+            if (finished)
+            {
+                float yaw = TrackPath.Instance ? TrackPath.Instance.YawAt(transform.position, ref pathHint) : ball.Heading;
+                ball.SetAutopilot(true, yaw);
                 i = new Vector2(0f, -finishBrake);
+            }
+            else if (ball.Autopilot) ball.SetAutopilot(false, 0f);
             ball.SetInput(i.x, i.y);
 
             size.Value = ball.CurrentSize;
             heading.Value = ball.Heading;
             speed.Value = ball.Speed;
+            heldBuff.Value = (byte)buffs.Held;
+            buffEffects.Value = (byte)buffs.Effects;
         }
         else
         {
             ball.ApplyRemoteState(size.Value, heading.Value, speed.Value);
+            buffs.SetRemoteState((BuffType)heldBuff.Value, (BuffEffect)buffEffects.Value);
         }
     }
 
     // ---------------- Sunucu komutları ----------------
 
     /// <summary>Sunucuda: topu başlangıç noktasına ışınla ve boyutunu sıfırla.</summary>
+    /// <summary>Sunucuda: köyde bir şey yıktı.</summary>
+    public void ServerAddVillagePoints(int points)
+    {
+        if (IsServer) villagePoints.Value += points;
+    }
+
     public void ServerReset()
     {
+        if (IsServer) villagePoints.Value = 0;
         if (!IsServer) return;
         ball.ResetBall();
         if (netTransform) netTransform.Teleport(transform.position, transform.rotation, transform.localScale);
@@ -158,27 +215,56 @@ public class SnowballNetwork : NetworkBehaviour
         thrower.TryThrow();
     }
 
-    void OnServerThrown(int id, Vector3 position, Vector3 velocity, SnowballController target)
+    void OnServerThrown(int id, Vector3 position, Vector3 velocity, SnowballController target, byte kind)
     {
-        ulong targetId = ulong.MaxValue;
-        if (target && target.TryGetComponent(out NetworkObject no)) targetId = no.NetworkObjectId;
-        SpawnThrowRpc(id, position, velocity, targetId);
+        SpawnThrowRpc(id, position, velocity, NetId(target), kind);
     }
+
+    static ulong NetId(SnowballController c) =>
+        c && c.TryGetComponent(out NetworkObject no) ? no.NetworkObjectId : ulong.MaxValue;
+
+    SnowballController FromNetId(ulong id) =>
+        id != ulong.MaxValue && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(id, out var no)
+            ? no.GetComponent<SnowballController>() : null;
 
     void OnServerThrowEnded(int id, Vector3 position, bool hit) => EndThrowRpc(id, position, hit);
 
     [Rpc(SendTo.NotServer)]
-    void SpawnThrowRpc(int id, Vector3 position, Vector3 velocity, ulong targetId)
+    void SpawnThrowRpc(int id, Vector3 position, Vector3 velocity, ulong targetId, byte kind)
     {
-        SnowballController target = null;
-        if (targetId != ulong.MaxValue &&
-            NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(targetId, out var no))
-            target = no.GetComponent<SnowballController>();
-        thrower.SpawnVisual(id, position, velocity, target);
+        thrower.SpawnVisual(id, position, velocity, FromNetId(targetId), kind);
     }
 
     [Rpc(SendTo.NotServer)]
     void EndThrowRpc(int id, Vector3 position, bool hit) => thrower.EndVisual(id, position, hit);
+
+    // ---------------- Buff ----------------
+
+    [Rpc(SendTo.Server)]
+    public void RequestUseBuffRpc()
+    {
+        var race = RaceManager.Instance;
+        if (race && !race.InputAllowed) return;
+        if (race && race.HasFinished(slot.Value)) return;
+        buffs.Use();
+    }
+
+    void OnServerMineDropped(int id, Vector3 pos) => SpawnMineRpc(id, pos);
+    void OnServerMineRemoved(int id, Vector3 pos, bool triggered) => RemoveMineRpc(id, triggered);
+    void OnServerAvalanche(SnowballController target) => AvalancheRpc(NetId(target));
+
+    [Rpc(SendTo.NotServer)]
+    void SpawnMineRpc(int id, Vector3 pos) => buffs.SpawnMineVisual(id, pos);
+
+    [Rpc(SendTo.NotServer)]
+    void RemoveMineRpc(int id, bool triggered) => buffs.RemoveMineVisual(id, triggered);
+
+    [Rpc(SendTo.NotServer)]
+    void AvalancheRpc(ulong targetId)
+    {
+        var t = FromNetId(targetId);
+        if (t) AvalancheFX.Spawn(t.transform);
+    }
 
     // ---------------- Görünüm ----------------
 
@@ -186,6 +272,7 @@ public class SnowballNetwork : NetworkBehaviour
 
     void ApplyColor(int s)
     {
+        if (cosmetics) cosmetics.SetSlot(s); // aksesuar (taç vb.)
         if (!visualRenderer) return;
         Color c = s >= 0 && s < PlayerSlots.Colors.Length
             ? Color.Lerp(Color.white, PlayerSlots.Colors[s], tint)
@@ -195,8 +282,22 @@ public class SnowballNetwork : NetworkBehaviour
 
     void OnGUI()
     {
+        if (!IsSpawned || slot.Value < 0 || GameUI.Active) return;
+        if (IsOwner)
+        {
+            // Kendi köy puanım
+            if (villagePoints.Value > 0)
+            {
+                if (villageStyle == null)
+                {
+                    villageStyle = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                    villageStyle.normal.textColor = new Color(1f, 0.85f, 0.3f);
+                }
+                GUI.Label(new Rect(0, Screen.height * 0.28f, Screen.width, 40), "KÖY YIKIMI: +" + villagePoints.Value, villageStyle);
+            }
+            return;
+        }
         // Diğer oyuncuların üstünde P1..P4 etiketi.
-        if (!IsSpawned || IsOwner || slot.Value < 0) return;
         var cam = Camera.main;
         if (!cam) return;
         Vector3 world = transform.position + Vector3.up * (ball.Radius + 0.6f);

@@ -37,6 +37,8 @@ public class PhoneLink : MonoBehaviour
     /// <summary>Bu oyunun telefon adresi (kod içinde).</summary>
     public string PhonePageUrl { get; private set; } = "";
     public Texture2D QrTexture { get; private set; }
+    /// <summary>Sunucu/tünel durumu (arayüzde gösterilir).</summary>
+    public string StatusLine => serverLine.Length > 0 ? serverLine : status;
     public float Steer { get; private set; }
     public float Throttle { get; private set; }
     /// <summary>Telefon şu an kullanılabilir mi (bağlı ve veri taze)?</summary>
@@ -343,7 +345,7 @@ public class PhoneLink : MonoBehaviour
 
     void OnGUI()
     {
-        if (!showPanel) return;
+        if (!showPanel || GameUI.Active) return;
         if (textStyle == null)
         {
             textStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true };

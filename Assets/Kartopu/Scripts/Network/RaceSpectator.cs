@@ -23,6 +23,10 @@ public class RaceSpectator : MonoBehaviour
     readonly List<SnowballNetwork> candidates = new List<SnowballNetwork>();
     GUIStyle titleStyle, hintStyle;
 
+    /// <summary>Şu an izlenen oyuncu (izlemiyorsam null).</summary>
+    public SnowballNetwork Watching => spectating ? watching : null;
+    public int CandidateCount => candidates.Count;
+
     void Update()
     {
         var race = RaceManager.Instance;
@@ -38,6 +42,8 @@ public class RaceSpectator : MonoBehaviour
             return;
         }
 
+        // Köyde hâlâ yuvarlanıyorsam kendi topumu izlemeye devam et.
+        if (me.Ball.Speed > 1.5f && !spectating) spectateFrom = Time.time + delayAfterFinish;
         if (spectateFrom < 0f) spectateFrom = Time.time + delayAfterFinish;
         if (Time.time < spectateFrom) return;
 
@@ -115,7 +121,7 @@ public class RaceSpectator : MonoBehaviour
 
     void OnGUI()
     {
-        if (!spectating || !watching) return;
+        if (!spectating || !watching || GameUI.Active) return;
         if (titleStyle == null)
         {
             titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };

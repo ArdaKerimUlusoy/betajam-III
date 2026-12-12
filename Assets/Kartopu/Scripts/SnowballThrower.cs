@@ -37,7 +37,16 @@ public class SnowballThrower : MonoBehaviour
     public bool CanThrowNow => ball.CanThrow && CooldownRemaining <= 0f;
 
     /// <summary>Yetkili tarafta atış oluşunca: (id, konum, hız, hedef).</summary>
-    public event Action<int, Vector3, Vector3, SnowballController> Thrown;
+    public event Action<int, Vector3, Vector3, SnowballController, byte> Thrown;
+    /// <summary>Her makinede (görüntü oluşunca): ses/efekt için.</summary>
+    public event Action<Vector3> Launched;
+
+    /// <summary>0 = normal kar, 1 = Güdümlü Kartopu (buff).</summary>
+    public const byte KindNormal = 0, KindHoming = 1;
+
+    [Header("Güdümlü Kartopu (buff)")]
+    public float homingBuffDegreesPerSecond = 360f;
+    public float homingBuffLifetime = 4f;
     /// <summary>Yetkili tarafta atış bitince: (id, konum, isabet etti mi).</summary>
     public event Action<int, Vector3, bool> Ended;
 
@@ -53,6 +62,7 @@ public class SnowballThrower : MonoBehaviour
         public SnowballController target;
         public float age;
         public bool authoritative;
+        public byte kind;
         public GameObject visual;
     }
 
@@ -72,7 +82,8 @@ public class SnowballThrower : MonoBehaviour
     {
         if (!CanThrowNow) return false;
         nextThrowTime = Time.time + cooldown;
-        ball.Shrink(shrinkPerThrow);
+        var buffs = ball.Buffs;
+        if (!(buffs && buffs.FreeThrows)) ball.Shrink(shrinkPerThrow); // Sınırsız Kar: küçültmez
 
         Vector3 fwd = ball.Forward; // yatay
         Vector3 start = transform.position + ball.GroundForward * (ball.Radius + 0.5f);
@@ -81,9 +92,20 @@ public class SnowballThrower : MonoBehaviour
         Vector3 velocity = fwd * (speed + forwardSpeed);
         var target = FindTarget(fwd);
 
-        var p = Spawn(nextId++, start, velocity, target, authoritative: true);
-        Thrown?.Invoke(p.id, start, velocity, target);
+        var p = Spawn(nextId++, start, velocity, target, KindNormal, authoritative: true);
+        Thrown?.Invoke(p.id, start, velocity, target, KindNormal);
         return true;
+    }
+
+    /// <summary>Güdümlü Kartopu buff'ı: bekleme/küçülme yok, hedefe sıkıca kilitlenir.</summary>
+    public void FireHoming(SnowballController target)
+    {
+        Vector3 fwd = ball.Forward;
+        Vector3 start = transform.position + ball.GroundForward * (ball.Radius + 0.5f) + Vector3.up * 0.3f;
+        Vector3 planarVel = GetVelocity(); planarVel.y = 0f;
+        Vector3 velocity = fwd * (speed + Mathf.Max(0f, Vector3.Dot(planarVel, fwd)));
+        var p = Spawn(nextId++, start, velocity, target, KindHoming, authoritative: true);
+        Thrown?.Invoke(p.id, start, velocity, target, KindHoming);
     }
 
     SnowballController FindTarget(Vector3 fwd)
@@ -106,8 +128,8 @@ public class SnowballThrower : MonoBehaviour
 
     // ---------------- İstemci (sadece görüntü) ----------------
 
-    public void SpawnVisual(int id, Vector3 position, Vector3 velocity, SnowballController target) =>
-        Spawn(id, position, velocity, target, authoritative: false);
+    public void SpawnVisual(int id, Vector3 position, Vector3 velocity, SnowballController target, byte kind) =>
+        Spawn(id, position, velocity, target, kind, authoritative: false);
 
     public void EndVisual(int id, Vector3 position, bool hit)
     {
@@ -118,12 +140,12 @@ public class SnowballThrower : MonoBehaviour
 
     // ---------------- Simülasyon ----------------
 
-    Projectile Spawn(int id, Vector3 position, Vector3 velocity, SnowballController target, bool authoritative)
+    Projectile Spawn(int id, Vector3 position, Vector3 velocity, SnowballController target, byte kind, bool authoritative)
     {
         velocity.y = 0f;
         float hover = Mathf.Max(minHoverHeight, GroundY(position, out float gy) ? position.y - gy : ball.Radius);
         var p = new Projectile { id = id, position = position, velocity = velocity, target = target,
-                                 authoritative = authoritative, hover = hover };
+                                 authoritative = authoritative, hover = hover, kind = kind };
         p.visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         p.visual.name = "AtilanKar";
         Destroy(p.visual.GetComponent<Collider>());
@@ -136,7 +158,14 @@ public class SnowballThrower : MonoBehaviour
             projectileMat = src ? new Material(src.sharedMaterial) { color = Color.white } : null;
         }
         if (projectileMat) r.sharedMaterial = projectileMat;
+        if (kind == KindHoming)
+        {
+            // Kırmızı aura (GDD: Güdümlü = kırmızı)
+            r.material.color = SnowballBuffs.Colors[(int)BuffType.GudumluKartopu];
+            p.visual.transform.localScale = Vector3.one * projectileSize * 1.6f;
+        }
         projectiles.Add(p);
+        Launched?.Invoke(position);
         return p;
     }
 
@@ -157,7 +186,7 @@ public class SnowballThrower : MonoBehaviour
                 {
                     float spd = p.velocity.magnitude;
                     Vector3 dir = Vector3.RotateTowards(p.velocity / spd, to.normalized,
-                        homingDegreesPerSecond * Mathf.Deg2Rad * dt, 0f);
+                        (p.kind == KindHoming ? homingBuffDegreesPerSecond : homingDegreesPerSecond) * Mathf.Deg2Rad * dt, 0f);
                     p.velocity = dir * spd;
                 }
             }
@@ -179,8 +208,12 @@ public class SnowballThrower : MonoBehaviour
             {
                 if (victim)
                 {
-                    victim.Shrink(hitShrink);
-                    victim.ApplySlow(hitSpeedKeep, hitSlowDuration);
+                    var vb = victim.Buffs;
+                    if (!(vb && vb.TryAbsorbHit())) // Buz Zırhı emer
+                    {
+                        if (p.kind != KindHoming) victim.Shrink(hitShrink);
+                        victim.ApplySlow(hitSpeedKeep, hitSlowDuration);
+                    }
                 }
                 Remove(i, hitPos, victim != null, raiseEvent: true);
                 continue;
@@ -189,10 +222,10 @@ public class SnowballThrower : MonoBehaviour
             p.position += step;
             if (p.visual) p.visual.transform.position = p.position;
 
-            if (p.age >= lifetime)
+            if (p.age >= (p.kind == KindHoming ? homingBuffLifetime : lifetime))
             {
                 if (p.authoritative) Remove(i, p.position, false, raiseEvent: true);
-                else if (p.age >= lifetime + 1f) Remove(i, p.position, false, raiseEvent: false); // sunucudan haber gelmezse
+                else if (p.age >= Mathf.Max(lifetime, homingBuffLifetime) + 1f) Remove(i, p.position, false, raiseEvent: false); // sunucudan haber gelmezse
             }
         }
     }
@@ -258,8 +291,14 @@ public class SnowballThrower : MonoBehaviour
     {
         var p = projectiles[index];
         projectiles.RemoveAt(index);
-        if (p.visual) Destroy(p.visual);
+        if (p.visual)
+        {
+            if (p.kind == KindHoming) Destroy(p.visual.GetComponent<Renderer>().material);
+            Destroy(p.visual);
+        }
         SnowPuff.Spawn(position, hit ? 1.6f : 0.8f);
+        SnowFX.Burst(position, hit ? 1f : 0.5f, hit ? 30 : 12);
+        SoundBank.Play(SoundBank.Sfx.Splat, position, hit ? 1f : 0.5f);
         if (raiseEvent) Ended?.Invoke(p.id, position, hit);
     }
 

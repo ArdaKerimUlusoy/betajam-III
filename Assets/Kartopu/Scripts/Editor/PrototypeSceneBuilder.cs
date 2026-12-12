@@ -3,6 +3,7 @@ using System.Linq;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using Unity.Netcode.Transports.UTP;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -76,8 +77,7 @@ public static partial class PrototypeSceneBuilder
         cam.transform.position = new Vector3(0f, 6f, -12f);
         cam.transform.LookAt(Vector3.zero);
 
-        EditorSceneManager.SaveScene(scene, OnlineScene);
-        AddSceneToBuildFirst(OnlineScene);
+        FinalizeNetworkScene(scene, OnlineScene);
         PlayerSettings.runInBackground = true; // birden fazla pencereyle test için
         AssetDatabase.SaveAssets();
         Selection.activeGameObject = nmGo;
@@ -119,6 +119,38 @@ public static partial class PrototypeSceneBuilder
         SetupCamera();
 
         return nmGo;
+    }
+
+    // ---------------- Ağ objeleri ----------------
+
+    /// <summary>
+    /// Sahnedeki NetworkObject'leri "sahnede yerleşik" olarak işaretle. Netcode bunu ancak sahne kaydedilmiş ve
+    /// Build listesindeyken yapar; kodla kurduğumuz sahnede elle tetikliyoruz (yoksa "not a registered prefab nor
+    /// an in-scene placed NetworkObject" hatası çıkar ve RaceManager/engeller spawn olmaz).
+    /// </summary>
+    static void FinalizeNetworkScene(UnityEngine.SceneManagement.Scene scene, string path)
+    {
+        EditorSceneManager.SaveScene(scene, path);
+        AddSceneToBuildFirst(path);
+        var validate = typeof(NetworkObject).GetMethod("OnValidate", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        int n = 0;
+        foreach (var no in Object.FindObjectsByType<NetworkObject>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (validate != null) validate.Invoke(no, null);
+            EditorUtility.SetDirty(no);
+            n++;
+        }
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene, path);
+        Debug.Log($"Kartopu: {n} ağ objesi sahneye kaydedildi.");
+    }
+
+    [MenuItem("Kartopu/Ağ Objelerini Onar (açık sahne)")]
+    public static void RepairNetworkObjectsMenu()
+    {
+        var scene = EditorSceneManager.GetActiveScene();
+        if (string.IsNullOrEmpty(scene.path)) { Debug.LogWarning("Kartopu: önce sahneyi kaydedin."); return; }
+        FinalizeNetworkScene(scene, scene.path);
     }
 
     // ---------------- Engeller ----------------
@@ -303,15 +335,18 @@ public static partial class PrototypeSceneBuilder
         col.sharedMaterial = mats.slippery;
         ball.AddComponent<Rigidbody>();
 
-        var visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        // Arkadaşın kartopu modeli varsa o, yoksa düz küre
+        var visual = MakeBallVisual(mats.snow);
         visual.name = "Gorsel";
-        Object.DestroyImmediate(visual.GetComponent<Collider>());
         visual.transform.SetParent(ball.transform, false);
-        visual.GetComponent<Renderer>().sharedMaterial = mats.snow;
 
         var ctrl = ball.AddComponent<SnowballController>();
         ctrl.visual = visual.transform;
         ball.AddComponent<SnowballVisualRoll>().visual = visual.transform;
+        ball.AddComponent<SnowballThrower>();
+        ball.AddComponent<SnowballBuffs>();
+        ball.AddComponent<SnowballFX>();
+        ball.AddComponent<SnowballCosmetics>();
         ball.AddComponent<SnowballKeyboardInput>();
         ball.AddComponent<SnowballDebugHUD>().ball = ctrl;
         return ball;

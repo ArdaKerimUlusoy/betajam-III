@@ -41,7 +41,9 @@ public class FinishLine : MonoBehaviour
     }
 
     /// <summary>Çizgiye göre ilerleme (m). Negatif = henüz gelmedi. Yetişemeyenleri sıralamak için.</summary>
-    public float Progress(Vector3 position) => Vector3.Dot(position - transform.position, Dir);
+    public float Progress(Vector3 position) =>
+        TrackPath.Instance ? TrackPath.Instance.Progress(position) - TrackPath.Instance.finishDistance // virajlı parkurda doğru sıra
+                           : Vector3.Dot(position - transform.position, Dir);
 
     /// <summary>Bu nokta çizgiyi geçti mi?</summary>
     public bool HasCrossed(Vector3 position)

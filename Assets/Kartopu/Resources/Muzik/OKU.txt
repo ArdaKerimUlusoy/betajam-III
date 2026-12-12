@@ -1,0 +1,6 @@
+Kartopu Yarışı müzikleri — kodla üretildi (KumandaSunucu dışında, Claude tarafından).
+Melodiler public domain (telifsiz) geleneksel yılbaşı şarkıları; düzenleme ve sesler bize ait, özgürce kullanılabilir:
+  Menu.ogg   — We Wish You a Merry Christmas (geleneksel)
+  Yaris.ogg  — Jingle Bells (James Lord Pierpont, 1857)
+  Podyum.ogg — Deck the Halls (geleneksel)
+Kendi müziğinizi kullanmak için aynı adla buraya koymanız yeterli (Menu / Yaris / Podyum).

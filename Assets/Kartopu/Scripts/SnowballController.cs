@@ -54,25 +54,35 @@ public class SnowballController : MonoBehaviour
     public float overspeedDeceleration = 6f;
     [Tooltip("Dönüş hızı (derece/sn).")]
     public float turnSpeed = 170f;
+    [Range(0f, 1f), Tooltip("Arcade dönüş: yön değişince hızın ne kadarı anında yeni yöne çevrilir. 1 = hiç kaymaz, 0 = tamamen fiziksel.")]
+    public float arcadeTurn = 0.85f;
     [Tooltip("Yana kaymayı ne kadar hızlı siler. Düşük = daha kaygan.")]
     public float lateralGrip = 9f;
     [Tooltip("Girdinin yumuşatılması (jiroskopta da işe yarayacak).")]
     public float inputResponse = 14f;
-    [Tooltip("Ek yerçekimi; top havada süzülmesin.")]
+    [Tooltip("Ek yerçekimi; top yerde sağlam dursun.")]
     public float extraGravity = 15f;
+    [Tooltip("Havadayken ek yerçekimi (rampadan uçuşlar daha uzun ve keyifli olsun).")]
+    public float airExtraGravity = 4f;
     public LayerMask groundMask = ~0;
     [Tooltip("Bu yüksekliğin altına düşerse başlangıca döner ve küçülür (GDD: uçurum %20).")]
     public float fallResetY = -40f;
     [Range(0f, 1f)] public float fallShrink = 0.2f;
 
     [Header("Boyuta göre çarpanlar (yatay eksen = çap)")]
+    // Büyük top yavaş hissettirmesin: azami hızı korur (hatta momentumla biraz artar),
+    // ağırlığı ivme ve dönüşte hissedilir.
     public AnimationCurve maxSpeedBySize = new AnimationCurve(
-        new Keyframe(0.4f, 1f), new Keyframe(1f, 1f), new Keyframe(1.6f, 0.95f),
-        new Keyframe(2.6f, 0.8f), new Keyframe(3f, 0.7f));
+        new Keyframe(0.4f, 0.95f), new Keyframe(1f, 1f), new Keyframe(1.6f, 1.05f),
+        new Keyframe(2.6f, 1.1f), new Keyframe(3f, 1.1f));
     public AnimationCurve accelBySize = new AnimationCurve(
-        new Keyframe(0.4f, 1.1f), new Keyframe(1f, 1f), new Keyframe(1.6f, 0.85f), new Keyframe(3f, 0.6f));
+        new Keyframe(0.4f, 1.1f), new Keyframe(1f, 1f), new Keyframe(1.6f, 0.95f), new Keyframe(3f, 0.85f));
     public AnimationCurve steerBySize = new AnimationCurve(
         new Keyframe(0.4f, 0.8f), new Keyframe(0.8f, 1f), new Keyframe(1.6f, 0.92f), new Keyframe(3f, 0.7f));
+
+    [Header("Bitiş sonrası otomatik pilot (köy yıkımı)")]
+    [Tooltip("Otomatik pilotta hafif itiş (m/s²): top köyün içine doğru dümdüz yuvarlanmaya devam etsin.")]
+    public float autopilotPush = 2f;
 
     [Header("Küçük kademe debuff")]
     [Tooltip("Küçükken direksiyona eklenen rastgele sapma (derece/sn).")]
@@ -94,6 +104,11 @@ public class SnowballController : MonoBehaviour
     public Vector3 GroundForward => IsGrounded ? Vector3.ProjectOnPlane(Forward, groundNormal).normalized : Forward;
     public float DistanceRolled { get; private set; }
     public bool CanThrow => Tier != SnowballTier.Kucuk;
+    /// <summary>Çarpışmadan hemen önceki yatay hız (m/s).</summary>
+    public float PreImpactSpeed => new Vector2(lastVelocity.x, lastVelocity.z).magnitude;
+    public SnowballBuffs Buffs => buffs ? buffs : (buffs = GetComponent<SnowballBuffs>());
+    /// <summary>Altındaki zemin türü (parkur pistinde buz/çamur).</summary>
+    public TrackSurface Surface { get; private set; }
     /// <summary>true ise fizik bu makinede çalışmaz; durum ağdan gelir (online istemci).</summary>
     public bool IsRemote { get; private set; }
 
@@ -120,6 +135,11 @@ public class SnowballController : MonoBehaviour
     float wobbleSeed;
     readonly HashSet<SnowPile> piles = new HashSet<SnowPile>();
     float slowTimer, slowMultiplier = 1f;
+    bool autopilot;
+    float autopilotYaw;
+    SnowballBuffs buffs;
+    int pathHint;
+    float lastGroundedProgress;
     Vector3 lastVelocity; // çarpışmadan önceki hız (ezme sonrası geri vermek için)
 
     Vector3 Velocity
@@ -177,27 +197,40 @@ public class SnowballController : MonoBehaviour
         if (IsRemote) return;
         float dt = Time.fixedDeltaTime;
         float k = 1f - Mathf.Exp(-inputResponse * dt);
-        steer = Mathf.Lerp(steer, steerInput, k);
-        throttle = Mathf.Lerp(throttle, throttleInput, k);
+        steer = Mathf.Lerp(steer, autopilot ? 0f : steerInput, k);
+        throttle = Mathf.Lerp(throttle, autopilot ? 0f : throttleInput, k);
 
-        if (rb.position.y < fallResetY)
+        var path = TrackPath.Instance;
+        bool fell = path ? path.IsFallen(rb.position, ref pathHint) : rb.position.y < fallResetY;
+        if (fell)
         {
             RespawnAfterFall();
             return;
         }
 
         IsGrounded = CheckGround(out groundNormal);
+        Surface = path && IsGrounded ? path.SurfaceAt(rb.position, ref pathHint) : TrackSurface.Kar;
+        if (path && IsGrounded) lastGroundedProgress = path.Progress(rb.position, ref pathHint);
+        var bf = Buffs;
+        bool slippery = Surface == TrackSurface.Buz || (bf && bf.Slippery);
 
         // --- Yön ---
         float steerMul = steerBySize.Evaluate(CurrentSize);
         float wobble = 0f;
         if (Tier == SnowballTier.Kucuk)
             wobble = (Mathf.PerlinNoise(Time.time * 1.3f, wobbleSeed) - 0.5f) * 2f * smallWobble;
-        heading += (steer * turnSpeed * steerMul + wobble) * dt;
+        float headingDelta = (steer * turnSpeed * steerMul + wobble) * dt;
+        if (autopilot) headingDelta = Mathf.DeltaAngle(heading, autopilotYaw) * Mathf.Min(1f, 3f * dt); // dümdüz
+        heading += headingDelta;
 
         // --- Hız ---
         Vector3 v = Velocity;
         Vector3 n = IsGrounded ? groundNormal : Vector3.up;
+
+        // Arcade dönüş: hızı da yönle birlikte çevir (dönerken hız kaybetmeden, kaymadan).
+        float turnCarry = slippery ? arcadeTurn * 0.25f : arcadeTurn; // buzda kayar
+        if (IsGrounded && turnCarry > 0f && Mathf.Abs(headingDelta) > 0f)
+            v = Quaternion.AngleAxis(headingDelta * turnCarry, n) * v;
         Vector3 fwd = Vector3.ProjectOnPlane(Forward, n).normalized;
         Vector3 right = Vector3.Cross(n, fwd);
 
@@ -209,8 +242,12 @@ public class SnowballController : MonoBehaviour
         {
             float maxSpeed = baseMaxSpeed * maxSpeedBySize.Evaluate(CurrentSize);
             if (slowTimer > 0f) maxSpeed *= slowMultiplier;
-            float accel = acceleration * accelBySize.Evaluate(CurrentSize);
-            float push = autoForwardAccel + Mathf.Max(0f, throttle) * accel;
+            if (piles.Count > 0) maxSpeed *= PileSpeedFactor();
+            if (bf) maxSpeed *= bf.SpeedMultiplier;
+            if (Surface == TrackSurface.Buz) maxSpeed *= 1.2f;      // GDD: buzda hız artar
+            if (Surface == TrackSurface.Camur) maxSpeed *= 0.75f;   // çamur yavaşlatır
+            float accel = acceleration * accelBySize.Evaluate(CurrentSize) * (bf ? bf.AccelMultiplier : 1f);
+            float push = autoForwardAccel + Mathf.Max(0f, throttle) * accel + (autopilot ? autopilotPush : 0f);
 
             if (fwdSpeed > maxSpeed)
                 fwdSpeed = Mathf.MoveTowards(fwdSpeed, maxSpeed, overspeedDeceleration * dt);
@@ -225,12 +262,13 @@ public class SnowballController : MonoBehaviour
             fwdSpeed = Mathf.Max(fwdSpeed, 0f); // geri vites yok
 
             float grip = lateralGrip * (Tier == SnowballTier.Kucuk ? smallGripMultiplier : 1f);
+            if (slippery) grip *= 0.15f; // GDD: buzda kontrol azalır
             sideSpeed = Mathf.Lerp(sideSpeed, 0f, 1f - Mathf.Exp(-grip * dt));
 
             Velocity = fwd * fwdSpeed + right * sideSpeed + n * normalSpeed;
         }
 
-        rb.AddForce(Vector3.down * extraGravity, ForceMode.Acceleration);
+        rb.AddForce(Vector3.down * (IsGrounded ? extraGravity : airExtraGravity), ForceMode.Acceleration);
         if (slowTimer > 0f) slowTimer -= dt;
         lastVelocity = Velocity;
 
@@ -242,8 +280,10 @@ public class SnowballController : MonoBehaviour
         {
             float dist = Speed * dt;
             DistanceRolled += dist;
-            float mult = growthMultiplier * PileMultiplier();
-            if (TargetSize < maxSize)
+            float mult = growthMultiplier * PileMultiplier() * (bf ? bf.GrowthMultiplier : 1f);
+            if (Surface == TrackSurface.Camur)
+                TargetSize = Mathf.Max(minSize, TargetSize - 0.12f * dt); // GDD: çamurda sürekli erime
+            else if (TargetSize < maxSize)
                 TargetSize = Mathf.Min(maxSize, TargetSize + growthPerMeter * mult * dist);
         }
 
@@ -302,15 +342,51 @@ public class SnowballController : MonoBehaviour
     public void RespawnAfterFall()
     {
         Velocity = Vector3.zero;
-        rb.position = spawnPosition;
-        transform.position = spawnPosition;
-        heading = spawnHeading;
+        Vector3 pos = spawnPosition;
+        float yaw = spawnHeading;
+        // Parkurda: son geçilen checkpoint'e dön (GDD).
+        if (TrackPath.Instance && TrackPath.Instance.RespawnPoint(lastGroundedProgress, out Vector3 cp, out float cpYaw))
+        {
+            pos = cp + Vector3.up * (Radius + 0.3f);
+            yaw = cpYaw;
+        }
+        rb.position = pos;
+        transform.position = pos;
+        heading = yaw;
+        slowTimer = 0f;
         Shrink(fallShrink);
         Respawned?.Invoke();
     }
 
+    /// <summary>Otomatik pilot: oyuncu kontrolü yok, top verilen yöne dümdüz gider (bitişten sonra köy).</summary>
+    public void SetAutopilot(bool on, float yaw)
+    {
+        autopilot = on;
+        autopilotYaw = yaw;
+    }
+
+    public bool Autopilot => autopilot;
+
+    /// <summary>Hızı bir oranla düşür (köyde bir şey yıkınca). Yavaşlama süresi bırakmaz.</summary>
+    public void Nudge(float keep)
+    {
+        if (IsRemote) return;
+        Vector3 v = Velocity;
+        Velocity = new Vector3(v.x * keep, v.y, v.z * keep);
+    }
+
+    /// <summary>Anlık itiş (Turbo).</summary>
+    public void Kick(Vector3 velocityChange)
+    {
+        if (IsRemote) return;
+        Velocity += velocityChange;
+    }
+
     public void ResetBall()
     {
+        autopilot = false;
+        lastGroundedProgress = 0f;
+        if (Buffs) Buffs.ResetAll();
         Velocity = Vector3.zero;
         rb.position = spawnPosition;
         transform.position = spawnPosition;
@@ -348,6 +424,13 @@ public class SnowballController : MonoBehaviour
 
     public void EnterSnowPile(SnowPile pile) { if (pile) piles.Add(pile); }
     public void ExitSnowPile(SnowPile pile) { piles.Remove(pile); }
+
+    float PileSpeedFactor()
+    {
+        float f = 1f;
+        foreach (var p in piles) if (p) f = Mathf.Min(f, p.speedFactor);
+        return f;
+    }
 
     float PileMultiplier()
     {

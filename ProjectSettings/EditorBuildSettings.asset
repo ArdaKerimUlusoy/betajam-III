@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Kartopu/Prototip/OnlineParkur.unity
+    guid: 8877018fdc565514aab2fa1fa95c654b
+  - enabled: 1
     path: Assets/Kartopu/Prototip/OnlineYokus.unity
     guid: 1e5f7e1de72d71940a1cc00709fb45bc
   - enabled: 1

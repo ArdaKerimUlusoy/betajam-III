@@ -110,8 +110,7 @@ public static partial class PrototypeSceneBuilder
         cam.transform.position = new Vector3(0f, topY + 6f, 0f);
         cam.transform.LookAt(new Vector3(0f, topY, 20f));
 
-        EditorSceneManager.SaveScene(scene, SlopeScene);
-        AddSceneToBuildFirst(SlopeScene);
+        FinalizeNetworkScene(scene, SlopeScene);
         PlayerSettings.runInBackground = true;
         AssetDatabase.SaveAssets();
         Selection.activeGameObject = nmGo;
