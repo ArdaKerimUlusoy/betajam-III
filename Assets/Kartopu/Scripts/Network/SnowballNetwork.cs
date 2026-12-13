@@ -235,6 +235,8 @@ public class SnowballNetwork : NetworkBehaviour
     /// <summary>Bu bilgisayarın oyuncusunun topu mu? (Botlar da host'a aittir ama "benim" değildir.)</summary>
     public bool IsMine => IsOwner && !IsBot;
     SnowballBot bot;
+    /// <summary>Bu topu yapay zekâ mı sürüyor? (AI VS botu ya da tanıtım videosunda kendi topum)</summary>
+    public SnowballBot Bot => bot;
 
     public override void OnNetworkSpawn()
     {
@@ -326,6 +328,7 @@ public class SnowballNetwork : NetworkBehaviour
             var rp = DirectPhone();
             Vector2 raw = rp != null && rp.IsActive(0.6f) ? new Vector2(rp.steer, rp.throttle) : input.Value;
             bool botFire = false, botBuff = false;
+            if (bot == null && IsMine && DemoMode.Active) bot = new SnowballBot(this, 3); // tanıtım: kendi topumu da YZ sürsün
             if (bot != null) raw = bot.Think(out botFire, out botBuff);
             Vector2 i = canMove ? raw : Vector2.zero;
             // Bitirdiysem kontrol bende değil: top köye doğru dümdüz yuvarlanıp yıkar (GDD bowling finali).

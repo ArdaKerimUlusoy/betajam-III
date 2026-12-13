@@ -111,6 +111,14 @@ public class SnowballBuffs : MonoBehaviour
         return true;
     }
 
+    /// <summary>Belirli bir buff ver (tanıtım videosu her buff'ı göstermek için kullanır).</summary>
+    public void ServerGive(BuffType t)
+    {
+        if (!Authoritative || t == BuffType.Yok) return;
+        Held = t;
+        PickedUp?.Invoke(t);
+    }
+
     public void Use()
     {
         if (!Authoritative || Held == BuffType.Yok) return;

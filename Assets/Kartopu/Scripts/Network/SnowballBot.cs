@@ -16,6 +16,10 @@ public class SnowballBot
     readonly SnowballBuffs buffs;
     readonly float skill, seed, aim;
 
+    /// <summary>Tanıtım: bu topu kovala (yutma sahnesi için).</summary>
+    public SnowballController Hunt;
+    public float HuntUntil;
+
     int hint, humanHint;
     float speedMul = 1f;
     readonly int index;
@@ -116,6 +120,12 @@ public class SnowballBot
         lane = Mathf.MoveTowards(lane, Mathf.Clamp(targetLane, -hw, hw), 7f * dt);
 
         Vector3 target = path.points[j] + (j < path.rights.Length ? path.rights[j] : Vector3.right) * lane;
+        // Tanıtım: avını kovala
+        if (Hunt && Time.time < HuntUntil && !Hunt.Held && !Hunt.Consumed)
+        {
+            Vector3 hp = Hunt.transform.position + Hunt.CurrentVelocity * 0.3f;
+            if ((hp - p).sqrMagnitude < 35f * 35f) target = hp;
+        }
         Vector3 to = target - p;
         to.y = 0f;
         float desired = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
@@ -130,7 +140,7 @@ public class SnowballBot
         // Oyuncuya göre hız: hedef mesafemin ne kadar önündeysem o kadar yavaşla, gerisindeysem hızlan
         var human = Human();
         float wantMul = 1f;
-        if (racing && human && !human.Ball.Consumed && !(race && race.HasFinished(human.Slot)))
+        if (racing && human && human != net && !human.Ball.Consumed && !(race && race.HasFinished(human.Slot)))
         {
             float myP = i * path.step;
             float humanP = path.Nearest(human.transform.position, ref humanHint) * path.step;
