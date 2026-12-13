@@ -180,6 +180,19 @@ public class Obstacle : MonoBehaviour
         }
     }
 
+    /// <summary>Bu buz duvarı sırasında verilen noktaya en yakın boşluğun (kapının) ortası. (YZ şerit seçimi için)</summary>
+    public bool NearestGap(Vector3 from, out Vector3 gap)
+    {
+        gap = Vector3.zero;
+        if (type != ObstacleType.BuzDuvar || IsBroken) return false;
+        if (!gapsKnown) FindGaps();
+        if (gapCenters.Count == 0) return false;
+        gap = gapCenters[0];
+        foreach (var g in gapCenters)
+            if ((g - from).sqrMagnitude < (gap - from).sqrMagnitude) gap = g;
+        return true;
+    }
+
     /// <summary>Topu en yakın boşluğa doğru savur. impact: çarpma anı (her zaman), değilse sadece takılıysa.</summary>
     public bool GuideToGap(SnowballController ball, bool impact)
     {

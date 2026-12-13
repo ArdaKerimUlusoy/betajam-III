@@ -66,7 +66,10 @@ public class MusicPlayer : MonoBehaviour
         if (t == playing) return;
         playing = t;
         var next = current == a ? b : a;
-        var clip = t == Track.Yok ? null : Resources.Load<AudioClip>("Muzik/" + t);
+        AudioClip clip = null;
+        // Kazanma ekranı (podyum/liderlik): varsa Muzik/Kazanma (mp3) çalar, yoksa eski Podyum müziği.
+        if (t == Track.Podyum) clip = Resources.Load<AudioClip>("Muzik/Kazanma");
+        if (!clip && t != Track.Yok) clip = Resources.Load<AudioClip>("Muzik/" + t);
         if (clip && current.clip == clip && current.isPlaying) return; // aynı parça zaten çalıyor
         next.Stop();
         next.clip = clip;

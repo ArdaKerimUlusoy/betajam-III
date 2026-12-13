@@ -25,7 +25,8 @@ public class SnowballBot
     readonly int index;
 
     // Oyuncuya göre hedef mesafe (m): + önde, - arkada
-    static readonly float[] Offsets = { 10f, -4f, -16f };
+    // Zor mod: biri öne kaçmaya çalışır (kazanmaya oynar), biri yanında, biri hemen arkada pusuda
+    static readonly float[] Offsets = { 22f, 6f, -6f };
 
     // Oyuncunun kar atma alışkanlığı (tüm botlar ortak)
     static SnowballThrower watchedThrower;
@@ -33,9 +34,11 @@ public class SnowballBot
     static float watchStart;
     static void OnHumanThrew(int a, Vector3 b, Vector3 c, SnowballController d, byte e) => humanThrows++;
     float lane, avoidLane, avoidUntil, buffAt = -1f, nextThrow, stuckTime;
+    float wallLane, wallLaneUntil, nextWallScan;
+    int wallHint;
 
     // Üç bot farklı karakterde: biri hızlı, biri saldırgan, biri temkinli
-    static readonly float[] Skills = { 0.98f, 0.94f, 0.9f };
+    static readonly float[] Skills = { 1f, 1f, 0.97f };
     static readonly float[] Aims = { 0.94f, 0.9f, 0.96f };
 
     public SnowballBot(SnowballNetwork net, int index)
@@ -116,8 +119,35 @@ public class SnowballBot
                 avoidUntil = Time.time + 0.9f;
             }
         }
-        float targetLane = Time.time < avoidUntil ? avoidLane : wanted;
-        lane = Mathf.MoveTowards(lane, Mathf.Clamp(targetLane, -hw, hw), 7f * dt);
+        // Buz Kalesi: ezemeyeceğim bir buz duvarı sırası yaklaşıyorsa çok önceden en yakın kapının şeridine geç
+        if (Time.time >= nextWallScan)
+        {
+            nextWallScan = Time.time + 0.2f;
+            wallLaneUntil = 0f;
+            float bestAlong = 50f;
+            foreach (var o in Obstacle.All)
+            {
+                if (!o || o.type != ObstacleType.BuzDuvar || o.IsBroken) continue;
+                if (o.crushable && ball.Tier >= o.crushFrom) continue;      // kırıp geçerim
+                Vector3 v = o.transform.position - p; v.y = 0f;
+                float along = Vector3.Dot(v, fwd);
+                if (along < -1f || along > bestAlong) continue;
+                // şu anki gidişime en yakın kapı
+                Vector3 aim = p + fwd * Mathf.Max(0f, along);
+                if (!o.NearestGap(aim, out Vector3 gap)) continue;
+                int gi = path.Nearest(gap, ref wallHint);
+                Vector3 rgt = gi < path.rights.Length ? path.rights[gi] : Vector3.Cross(Vector3.up, fwd);
+                float gapLane = Vector3.Dot(gap - path.points[gi], rgt);
+                bestAlong = along;
+                wallLane = gapLane;
+                wallLaneUntil = Time.time + 0.6f;
+            }
+        }
+        float targetLane = Time.time < wallLaneUntil ? wallLane : Time.time < avoidUntil ? avoidLane : wanted;
+        // Kapıya hizalanırken daha çabuk kay (duvara çok yaklaşmadan önce hizalansın)
+        float laneSpeed = Time.time < wallLaneUntil ? 12f : 7f;
+        float laneMax = Time.time < wallLaneUntil ? Mathf.Max(hw, Mathf.Abs(wallLane)) : hw;
+        lane = Mathf.MoveTowards(lane, Mathf.Clamp(targetLane, -laneMax, laneMax), laneSpeed * dt);
 
         Vector3 target = path.points[j] + (j < path.rights.Length ? path.rights[j] : Vector3.right) * lane;
         // Tanıtım: avını kovala
@@ -140,17 +170,23 @@ public class SnowballBot
         // Oyuncuya göre hız: hedef mesafemin ne kadar önündeysem o kadar yavaşla, gerisindeysem hızlan
         var human = Human();
         float wantMul = 1f;
+        ball.growthMultiplier = 1f;
         if (racing && human && human != net && !human.Ball.Consumed && !(race && race.HasFinished(human.Slot)))
         {
             float myP = i * path.step;
             float humanP = path.Nearest(human.transform.position, ref humanHint) * path.step;
             float offset = Offsets[index % Offsets.Length] + (Mathf.PerlinNoise(seed + 50f, Time.time * 0.05f) * 2f - 1f) * 10f;
             float diff = myP - (humanP + offset);
-            wantMul = Mathf.Clamp(1f - diff * 0.008f, 0.75f, 1.15f);
+            // Gerideyse yetiş (35 m geride ≈ %35 daha hızlı); öndeyse neredeyse hiç bekleme yok → botlar da kazanabilir.
+            // Işınlanma yok: her şey pistte, gözle görülür şekilde olur.
+            wantMul = diff < 0f ? 1f + Mathf.Min(0.35f, -diff * 0.01f) : 1f - Mathf.Min(0.06f, diff * 0.002f);
+
+            // Oyuncudan çok küçük kaldıysa daha hızlı büyü (küçük top engellerde çok yavaşlıyor)
+            if (ball.TargetSize < human.Ball.TargetSize * 0.85f) ball.growthMultiplier = 1.8f;
         }
-        speedMul = Mathf.MoveTowards(speedMul, wantMul, 0.25f * dt);
+        speedMul = Mathf.MoveTowards(speedMul, wantMul, 0.6f * dt);
         ball.speedMultiplier = speedMul;
-        if (speedMul < 0.95f) throttle *= Mathf.Lerp(0.7f, 1f, (speedMul - 0.75f) / 0.2f);
+        if (speedMul < 0.95f) throttle *= Mathf.Lerp(0.7f, 1f, Mathf.Clamp01((speedMul - 0.8f) / 0.15f));
         if (racing && !ball.Autopilot && !ball.Held && speed < 1.2f) stuckTime += dt; else stuckTime = 0f;
         if (stuckTime > 2.5f) { stuckTime = 0f; ball.RespawnAfterFall(); }
 
