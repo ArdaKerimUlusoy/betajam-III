@@ -68,6 +68,9 @@ public class VillageField : MonoBehaviour
     readonly List<int> snowmen = new List<int>();
 
     /// <summary>Bu topun şu anki kombosu (süresi geçtiyse 0).</summary>
+    /// <summary>Bu eşya yıkıldı mı? (tanıtım: sıradaki hedefi seçmek için)</summary>
+    public bool IsBroken(int i) => broken != null && i >= 0 && i < broken.Length && broken[i];
+
     public int ComboOf(SnowballController ball)
     {
         Combo c;

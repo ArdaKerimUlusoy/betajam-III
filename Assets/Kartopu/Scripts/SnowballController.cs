@@ -648,6 +648,24 @@ public class SnowballController : MonoBehaviour
         UpdateTier();
     }
 
+    /// <summary>Tanıtım klibi: topu boyu ve hızıyla birlikte bir yere ışınla (sahne kurmak için).</summary>
+    public void Place(Vector3 position, float yaw, float speedMps, float sizeMeters)
+    {
+        autopilot = false;
+        slowTimer = 0f;
+        steer = throttle = 0f;
+        growthCapUntil = -1f;
+        heading = yaw;
+        CurrentSize = TargetSize = Mathf.Clamp(sizeMeters, minSize, maxSize);
+        ApplyScale();
+        UpdateTier();
+        rb.position = position;
+        transform.position = position;
+        Velocity = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * speedMps;
+        if (!rb.isKinematic) rb.angularVelocity = Vector3.zero;
+        lastVelocity = Velocity;
+    }
+
     /// <summary>Başlangıç noktası (online'da her oyuncunun kendi sırası).</summary>
     public void SetSpawnPoint(Vector3 position, float spawnYaw)
     {

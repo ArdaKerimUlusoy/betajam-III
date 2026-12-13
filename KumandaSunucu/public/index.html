@@ -99,6 +99,17 @@
     color:var(--navy); box-shadow:0 4px 0 var(--iceShadow); }
   .small.on { background:var(--navy); color:#fff; box-shadow:0 4px 0 #121C35; }
   .tip { font-size:13px; color:var(--muted); }
+  /* Dönüş hassasiyeti: − [▮▮▮▮▮▯▯▯▯▯] + */
+  .sens { display:flex; align-items:center; gap:6px; background:var(--snow); border-radius:18px; padding:4px 8px 2px;
+    box-shadow:0 4px 0 var(--iceShadow); }
+  .sens span { font-size:13px; color:var(--muted); letter-spacing:.5px; margin-right:2px; }
+  .sens button { font-family:inherit; font-weight:800; font-size:20px; line-height:1; width:32px; height:30px; border-radius:12px; border:0;
+    background:var(--navy); color:#fff; box-shadow:0 3px 0 #121C35; padding:3px 0 0; }
+  .sens button:active { transform:translateY(2px); box-shadow:0 1px 0 #121C35; }
+  .bar { display:flex; gap:3px; }
+  .bar i { width:9px; height:18px; border-radius:4px; background:var(--ice2); box-shadow:inset 0 2px 0 rgba(35,52,92,.12); }
+  .bar i.on { background:var(--berry); box-shadow:none; }
+  .sens b { font-size:16px; min-width:18px; text-align:center; color:var(--navy); }
 
   /* Telefon dik kalsa bile (otomatik döndürme kapalı) kumandayı yan çiz:
      ekranı 90° çevirip yatay bir sayfa gibi gösteriyoruz. */
@@ -157,7 +168,13 @@
       <button id="invS" class="small">Dönüş ters</button>
       <button id="invT" class="small">Gaz ters</button>
     </div>
-    <div class="tip">Ekrana çift dokun = şu anki duruş "düz" olur</div>
+    <div class="sens" title="Dönüş hassasiyeti">
+      <span>HASSASİYET</span>
+      <button id="sensDown" aria-label="Azalt">−</button>
+      <div class="bar" id="sensBar"></div>
+      <button id="sensUp" aria-label="Artır">+</button>
+      <b id="sensVal"></b>
+    </div>
   </div>
   <button id="fire" class="btn">
     <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="#F7FAFF"/><circle cx="24" cy="24" r="5" fill="#fff"/><path d="M50 22a26 26 0 0 1-6 34a22 22 0 0 0 6-34z" fill="#DCE8F8"/></svg>
@@ -169,7 +186,12 @@
 (() => {
   // ---------- Ayarlar ----------
   const SEND_HZ = 60;
-  const STEER_MAX_DEG = 30;   // bu kadar eğince tam dönüş
+  // Dönüş hassasiyeti 1..10 (telefonda saklanır). Düşük = tam dönüş için daha çok eğmek gerekir.
+  // Varsayılan 4: eski ayardan (30°) daha yumuşak; çoğu oyuncu "çok hızlı dönüyor" demişti.
+  const SENS_MIN = 1, SENS_MAX = 10, SENS_DEFAULT = 4;
+  let sens = Math.min(SENS_MAX, Math.max(SENS_MIN, parseInt(localStorage.getItem("sens") || SENS_DEFAULT, 10) || SENS_DEFAULT));
+  // 1 → 60°, 10 → 18° eğince tam dönüş
+  function steerMaxDeg() { return 60 - (sens - SENS_MIN) * (42 / (SENS_MAX - SENS_MIN)); }
   const THROTTLE_MAX_DEG = 25;
   const DEAD = 0.08;          // ölü bölge
   const SMOOTH = 0.6;         // yumuşatma (0..1, büyük = daha tepkili; 60 Hz için)
@@ -271,7 +293,9 @@
     if (grav) {
       const { roll, pitch } = angles();
       // Sağ kenar aşağı → sağa dön; üst kenar ileri (senden uzağa) → gaz.
-      let s = shape(-(roll - roll0) / (STEER_MAX_DEG * Math.PI / 180));
+      let s = shape(-(roll - roll0) / (steerMaxDeg() * Math.PI / 180));
+      // Hafif eğimlerde daha ince kontrol: küçük açılar az döndürür, tam eğince yine tam döner
+      s = Math.sign(s) * Math.pow(Math.abs(s), 1.4);
       let t = shape(wrap(pitch - pitch0) / (THROTTLE_MAX_DEG * Math.PI / 180));
       if (invS) s = -s;
       if (invT) t = -t;
@@ -380,6 +404,27 @@
   toggle($("invS"), () => invS, (v) => (invS = v), "invS");
   toggle($("invT"), () => invT, (v) => (invT = v), "invT");
   $("cal").onclick = calibrate;
+
+  // Hassasiyet barı
+  for (let i = SENS_MIN; i <= SENS_MAX; i++) $("sensBar").appendChild(document.createElement("i"));
+  function paintSens() {
+    [...$("sensBar").children].forEach((el, i) => el.classList.toggle("on", i < sens));
+    $("sensVal").textContent = sens;
+  }
+  function setSens(v) {
+    sens = Math.min(SENS_MAX, Math.max(SENS_MIN, v));
+    localStorage.setItem("sens", sens);
+    paintSens();
+    if (navigator.vibrate) navigator.vibrate(15);
+  }
+  const tapBtn = (el, fn) => {
+    el.addEventListener("touchstart", (e) => { e.preventDefault(); e.stopPropagation(); fn(); }, { passive: false });
+    el.addEventListener("touchend", (e) => e.stopPropagation());   // çift dokunma = kalibrasyon sayılmasın
+    el.addEventListener("click", fn);
+  };
+  tapBtn($("sensDown"), () => setSens(sens - 1));
+  tapBtn($("sensUp"), () => setSens(sens + 1));
+  paintSens();
 
   // Çift dokunma = kalibrasyon (GDD)
   let lastTap = 0;

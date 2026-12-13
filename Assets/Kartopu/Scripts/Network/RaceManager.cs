@@ -205,6 +205,13 @@ public class RaceManager : NetworkBehaviour
         StartCoroutine(CountdownRoutine());
     }
 
+    /// <summary>Tanıtım: yarışı hemen bitir (sonuçlar + Noel Dayı finali).</summary>
+    public void ServerEndNow()
+    {
+        if (!IsServer || state.Value != RaceState.Yaris) return;
+        ServerEndRace((float)(Now - raceStartTime.Value));
+    }
+
     public void ServerBackToLobby()
     {
         if (!IsServer) return;
@@ -273,6 +280,7 @@ public class RaceManager : NetworkBehaviour
         bool everyoneDone = racers > 0 && settled >= racers;
         bool timeUp = finishDeadline.Value >= 0 && Now >= finishDeadline.Value &&
                       (settled >= finishers || Now >= finishDeadline.Value + Mathf.Max(villageRunSeconds, villageRunMaxSeconds));
+        if (MechanicClips.HoldRaceEnd) return; // tanıtım klipleri çekilirken yarış kendiliğinden bitmesin
         if (everyoneDone || timeUp) ServerEndRace(t);
     }
 

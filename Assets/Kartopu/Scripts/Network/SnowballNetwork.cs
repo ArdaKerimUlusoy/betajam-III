@@ -238,6 +238,27 @@ public class SnowballNetwork : NetworkBehaviour
     /// <summary>Bu topu yapay zekâ mı sürüyor? (AI VS botu ya da tanıtım videosunda kendi topum)</summary>
     public SnowballBot Bot => bot;
 
+    // ---------------- Mekanik klipleri (tanıtım çekimi) ----------------
+    /// <summary>Sunucuda: verilirse bu topun girdisi buradan gelir (klavye/telefon/YZ yerine). x = direksiyon, y = gaz.</summary>
+    [System.NonSerialized] public System.Func<Vector2> ScriptDrive;
+    /// <summary>Tanıtım: bitişi geçse de otomatik pilota geçme (köyde senaryo sürsün).</summary>
+    [System.NonSerialized] public bool ScriptFree;
+
+    /// <summary>Sunucuda: kar at (tanıtım).</summary>
+    public void ServerFireNow() { if (IsServer) ServerThrow(); }
+
+    /// <summary>Sunucuda: elindeki buff'ı kullan (tanıtım).</summary>
+    public void ServerUseBuffNow() { if (IsServer) ServerUseBuff(); }
+
+    /// <summary>Sunucuda: topu verilen yere, yöne, hıza ve boya ışınla (tanıtım sahnesi kurmak için).</summary>
+    public void ServerPlace(Vector3 position, float yaw, float sizeMeters, float speedMps)
+    {
+        if (!IsServer) return;
+        ball.speedMultiplier = 1f;
+        ball.Place(position, yaw, speedMps, sizeMeters);
+        if (netTransform) netTransform.Teleport(transform.position, transform.rotation, transform.localScale);
+    }
+
     public override void OnNetworkSpawn()
     {
         All.Add(this);
@@ -329,10 +350,11 @@ public class SnowballNetwork : NetworkBehaviour
             Vector2 raw = rp != null && rp.IsActive(0.6f) ? new Vector2(rp.steer, rp.throttle) : input.Value;
             bool botFire = false, botBuff = false;
             if (bot == null && IsMine && DemoMode.Active) bot = new SnowballBot(this, 3); // tanıtım: kendi topumu da YZ sürsün
-            if (bot != null) raw = bot.Think(out botFire, out botBuff);
+            if (ScriptDrive != null) raw = ScriptDrive();          // tanıtım klibi: girdiyi senaryo verir
+            else if (bot != null) raw = bot.Think(out botFire, out botBuff);
             Vector2 i = canMove ? raw : Vector2.zero;
             // Bitirdiysem kontrol bende değil: top köye doğru dümdüz yuvarlanıp yıkar (GDD bowling finali).
-            bool finished = race && race.State >= RaceState.Yaris && race.HasFinished(slot.Value);
+            bool finished = race && race.State >= RaceState.Yaris && race.HasFinished(slot.Value) && !ScriptFree;
             if (finished)
             {
                 float yaw = TrackPath.Instance ? TrackPath.Instance.YawAt(transform.position, ref pathHint) : ball.Heading;
